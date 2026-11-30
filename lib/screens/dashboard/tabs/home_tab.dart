@@ -79,7 +79,7 @@ class _HomeTabState extends State<HomeTab> {
             physics: const AlwaysScrollableScrollPhysics(
               parent: BouncingScrollPhysics(),
             ),
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 136),
             children: [
               if (isAdmin) ...[
                 _buildAdminCenterStatusCard(context, p),
@@ -993,276 +993,399 @@ class _HomeTabState extends State<HomeTab> {
           );
         }
 
-        final activeChild = children.isNotEmpty ? children.first : null;
-        final juzProgress = activeChild != null
-            ? (activeChild.currentJuz / 30.0).clamp(0.03, 1.0)
-            : 0.0;
-        final latestRawRating = activeChild != null
-            ? _latestQualitativeRatingForStudent(activeChild.id)
-            : null;
-        final isMumtaz = latestRawRating != null &&
-            (latestRawRating.contains('Mumtaz') ||
-                latestRawRating == 'Excellent');
-        final streakDays = activeChild != null
-            ? _computeSevenDayStreak(activeChild.id)
-            : const <({DateTime day, bool isActive})>[];
-        final activeStreakCount = streakDays.where((d) => d.isActive).length;
+        return ValueListenableBuilder<String?>(
+          valueListenable: AuthSessionService.instance.selectedChildIdNotifier,
+          builder: (context, selectedChildId, _) {
+            final activeChild = children.isEmpty
+                ? null
+                : children.firstWhere(
+                    (c) => c.id == selectedChildId,
+                    orElse: () => children.first,
+                  );
+            final validatedSurah = activeChild != null
+                ? SurahNames.validatedSurahForJuz(
+                    activeChild.currentJuz,
+                    activeChild.currentSurah,
+                  )
+                : 78;
+            final juzStats = activeChild != null
+                ? SurahNames.juzProgressStats(
+                    activeChild.currentJuz,
+                    validatedSurah,
+                  )
+                : (completedInJuz: 0, totalInJuz: 37, progress: 0.0);
+            final latestRawRating = activeChild != null
+                ? _latestQualitativeRatingForStudent(activeChild.id)
+                : null;
+            final isMumtaz = latestRawRating != null &&
+                (latestRawRating.contains('Mumtaz') ||
+                    latestRawRating == 'Excellent');
+            final streakDays = activeChild != null
+                ? _computeSevenDayStreak(activeChild.id)
+                : const <({DateTime day, bool isActive})>[];
+            final activeStreakCount =
+                streakDays.where((d) => d.isActive).length;
+            final today = DateTime.now();
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            ProHeroCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ProHeroCard(
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  loc.translate('quranJourneyHeader'),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.0,
+                                    color: Color(0xFFF6CE6B),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  activeChild != null
+                                      ? SurahNames.toTitleCase(
+                                          activeChild.fullName)
+                                      : loc.translate('welcomeParentFallback'),
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.2,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                if (activeChild != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    SurahNames.toTitleCase(
+                                        activeChild.halaqahName),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.white.withOpacity(0.76),
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (latestRawRating != null)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isMumtaz
+                                    ? AppColors.goldWarm.withOpacity(0.22)
+                                    : AppColors.statusSuccessDark
+                                        .withOpacity(0.22),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: (isMumtaz
+                                          ? AppColors.goldWarm
+                                          : AppColors.statusSuccessDark)
+                                      .withOpacity(0.55),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (isMumtaz) ...[
+                                    const Icon(
+                                      Icons.star_rounded,
+                                      size: 13,
+                                      color: AppColors.goldWarm,
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
+                                  Text(
+                                    loc.localizedTajweedRating(latestRawRating),
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w800,
+                                      color: isMumtaz
+                                          ? AppColors.goldWarm
+                                          : const Color(0xFF6EE7B7),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.14),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                loc.tr('enrolledCountBadge',
+                                    {'count': '${children.length}'}),
+                                style: const TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (children.length > 1) ...[
+                        const SizedBox(height: 12),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final child in children) ...[
+                                GestureDetector(
+                                  onTap: () {
+                                    HapticFeedback.selectionClick();
+                                    AuthSessionService.instance
+                                        .selectChild(child.id);
+                                  },
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    margin: const EdgeInsetsDirectional.only(
+                                        end: 8),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 11,
+                                      vertical: 6,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: child.id == activeChild?.id
+                                          ? AppColors.goldWarm
+                                          : Colors.white.withOpacity(0.12),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: child.id == activeChild?.id
+                                            ? AppColors.goldWarm
+                                            : Colors.white.withOpacity(0.24),
+                                      ),
+                                    ),
+                                    child: Text(
+                                      SurahNames.toTitleCase(
+                                        child.fullName
+                                            .trim()
+                                            .split(RegExp(r'\s+'))
+                                            .first,
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: child.id == activeChild?.id
+                                            ? const Color(0xFF102322)
+                                            : Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      if (activeChild != null) ...[
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
-                            Text(
-                              loc.translate('quranJourneyHeader'),
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: 1.0,
-                                color: Color(0xFFF6CE6B),
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              activeChild != null
-                                  ? activeChild.fullName
-                                  : loc.translate('welcomeParentFallback'),
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                                letterSpacing: -0.2,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (activeChild != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                activeChild.halaqahName,
+                            Expanded(
+                              child: Text(
+                                loc.tr('juzSurahAyahSummary', {
+                                  'juz': '${activeChild.currentJuz}',
+                                  'surah': SurahNames.formatted(
+                                    validatedSurah,
+                                    languageCode: loc.locale.languageCode,
+                                  ),
+                                  'ayah': '${activeChild.currentAyah}',
+                                }),
                                 style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.white.withOpacity(0.76),
+                                  fontSize: 12.5,
+                                  color: Colors.white.withOpacity(0.90),
+                                  fontWeight: FontWeight.w600,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                            ],
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              loc.tr('juzSurahProgressCount', {
+                                'current': '${juzStats.completedInJuz}',
+                                'total': '${juzStats.totalInJuz}',
+                              }),
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.goldWarm,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
                           ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      if (latestRawRating != null)
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: LinearProgressIndicator(
+                            value: juzStats.progress,
+                            minHeight: 7,
+                            backgroundColor: Colors.white.withOpacity(0.18),
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              AppColors.goldWarm,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 16),
                         Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
+                            horizontal: 12,
+                            vertical: 10,
                           ),
                           decoration: BoxDecoration(
-                            color: isMumtaz
-                                ? AppColors.goldWarm.withOpacity(0.22)
-                                : AppColors.statusSuccessDark.withOpacity(0.22),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: (isMumtaz
-                                      ? AppColors.goldWarm
-                                      : AppColors.statusSuccessDark)
-                                  .withOpacity(0.55),
-                            ),
+                            color: Colors.black.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(14),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
+                          child: Column(
                             children: [
-                              if (isMumtaz) ...[
-                                const Icon(
-                                  Icons.star_rounded,
-                                  size: 13,
-                                  color: AppColors.goldWarm,
-                                ),
-                                const SizedBox(width: 4),
-                              ],
-                              Text(
-                                loc.localizedTajweedRating(latestRawRating),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: isMumtaz
-                                      ? AppColors.goldWarm
-                                      : const Color(0xFF6EE7B7),
-                                ),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.14),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            loc.tr('enrolledCountBadge',
-                                {'count': '${children.length}'}),
-                            style: const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  if (activeChild != null) ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            loc.tr('juzSurahAyahSummary', {
-                              'juz': '${activeChild.currentJuz}',
-                              'surah': SurahNames.formatted(
-                                activeChild.currentSurah,
-                                languageCode: loc.locale.languageCode,
-                              ),
-                              'ayah': '${activeChild.currentAyah}',
-                            }),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: Colors.white.withOpacity(0.90),
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${activeChild.currentJuz}/30',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.goldWarm,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: juzProgress,
-                        minHeight: 7,
-                        backgroundColor: Colors.white.withOpacity(0.18),
-                        valueColor: const AlwaysStoppedAnimation<Color>(
-                          AppColors.goldWarm,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.16),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Column(
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                loc.translate('sevenDayStreakLabel'),
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white.withOpacity(0.84),
-                                ),
-                              ),
-                              Text(
-                                loc.tr('streakDaysCount', {
-                                  'count': '$activeStreakCount',
-                                }),
-                                style: const TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.goldWarm,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              for (final entry in streakDays)
-                                Container(
-                                  width: 34,
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 6),
-                                  decoration: BoxDecoration(
-                                    color: entry.isActive
-                                        ? AppColors.statusSuccessDark
-                                            .withOpacity(0.24)
-                                        : Colors.white.withOpacity(0.06),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: entry.isActive
-                                          ? AppColors.goldWarm.withOpacity(0.75)
-                                          : Colors.white.withOpacity(0.16),
-                                      width: entry.isActive ? 1.3 : 1,
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    loc.translate('sevenDayStreakLabel'),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.white.withOpacity(0.84),
                                     ),
                                   ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Text(
-                                        _weekdayInitial(entry.day, loc),
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: entry.isActive
-                                              ? Colors.white
-                                              : Colors.white.withOpacity(0.62),
-                                        ),
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Icon(
-                                        entry.isActive
-                                            ? Icons.check_circle_rounded
-                                            : Icons.circle_outlined,
-                                        size: 13,
-                                        color: entry.isActive
-                                            ? AppColors.goldWarm
-                                            : Colors.white.withOpacity(0.32),
-                                      ),
-                                    ],
+                                  Text(
+                                    loc.tr('streakDaysCount', {
+                                      'count': '$activeStreakCount',
+                                    }),
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: AppColors.goldWarm,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
                                   ),
-                                ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  for (final entry in streakDays) ...[
+                                    Builder(
+                                      builder: (_) {
+                                        final isToday =
+                                            entry.day.year == today.year &&
+                                                entry.day.month ==
+                                                    today.month &&
+                                                entry.day.day == today.day;
+                                        return Container(
+                                          width: 34,
+                                          padding: const EdgeInsets.symmetric(
+                                              vertical: 6),
+                                          decoration: BoxDecoration(
+                                            color: entry.isActive
+                                                ? AppColors.statusSuccessDark
+                                                    .withOpacity(0.28)
+                                                : (isToday
+                                                    ? Colors.white
+                                                        .withOpacity(0.14)
+                                                    : Colors.white
+                                                        .withOpacity(0.06)),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                            border: Border.all(
+                                              color: isToday
+                                                  ? AppColors.goldWarm
+                                                  : (entry.isActive
+                                                      ? AppColors.goldWarm
+                                                          .withOpacity(0.75)
+                                                      : Colors.white
+                                                          .withOpacity(0.16)),
+                                              width: isToday
+                                                  ? 1.7
+                                                  : (entry.isActive ? 1.3 : 1),
+                                            ),
+                                          ),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                _weekdayInitial(entry.day, loc),
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: isToday
+                                                      ? FontWeight.w900
+                                                      : FontWeight.w700,
+                                                  color: (entry.isActive ||
+                                                          isToday)
+                                                      ? Colors.white
+                                                      : Colors.white
+                                                          .withOpacity(0.62),
+                                                ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Icon(
+                                                entry.isActive
+                                                    ? Icons.check_circle_rounded
+                                                    : Icons.circle_outlined,
+                                                size: 13,
+                                                color: entry.isActive
+                                                    ? AppColors.goldWarm
+                                                    : (isToday
+                                                        ? Colors.white
+                                                        : Colors.white
+                                                            .withOpacity(0.32)),
+                                              ),
+                                              if (isToday) ...[
+                                                const SizedBox(height: 3),
+                                                Container(
+                                                  width: 4,
+                                                  height: 4,
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    color: AppColors.goldWarm,
+                                                    shape: BoxShape.circle,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ],
                           ),
-                        ],
-                      ),
-                    ),
-                  ] else
+                        ),
+                      ] else
                     Text(
                       loc.translate('noChildrenLinkedBanner'),
                       style: TextStyle(
@@ -1367,6 +1490,8 @@ class _HomeTabState extends State<HomeTab> {
               ],
             ),
           ],
+        );
+          },
         );
       },
     );

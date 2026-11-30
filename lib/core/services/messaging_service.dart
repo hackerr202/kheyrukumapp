@@ -1273,25 +1273,47 @@ class MessagingService {
       throw Exception('Recipient account could not be found.');
     }
 
-    // If offline, return an already-cached direct conversation if present.
-    if (!ConnectivityService.instance.isOnline &&
-        !await ConnectivityService.instance.checkNow()) {
+    Conversation? findCachedDirectChat() {
       for (final existing in _conversations) {
         if (!existing.isGroup &&
+            _isValidUuid(existing.id) &&
             existing.participantIds.contains(validCallerId) &&
             existing.participantIds.contains(otherUserId)) {
           return existing;
         }
       }
+      return null;
+    }
+
+    // Reuse an already-known 1-on-1 conversation immediately when present.
+    final cachedDirect = findCachedDirectChat();
+    if (cachedDirect != null) {
+      return cachedDirect;
+    }
+
+    // If offline, throw cleanly since no cached room exists.
+    if (!ConnectivityService.instance.isOnline &&
+        !await ConnectivityService.instance.checkNow()) {
       throw const OfflineActionException();
     }
 
-    final rpcConvo = await _createDirectConversationViaRpc(
-      otherUserId: otherUserId,
-      title: title,
-      halaqahId: halaqahId,
-      groupType: groupType,
-    );
+    Conversation? rpcConvo;
+    try {
+      rpcConvo = await _createDirectConversationViaRpc(
+        otherUserId: otherUserId,
+        title: title,
+        halaqahId: halaqahId,
+        groupType: groupType,
+      );
+    } catch (rpcErr) {
+      debugPrint('[MessagingService] create_direct_conversation failed: $rpcErr');
+      await fetchConversationsFromCloud();
+      final recovered = findCachedDirectChat();
+      if (recovered != null) {
+        return recovered;
+      }
+      rethrow;
+    }
 
     Conversation convo;
     if (rpcConvo != null) {

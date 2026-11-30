@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/chat_message.dart';
 import '../../../core/services/auth_session_service.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/halaqah_service.dart';
 import '../../../core/services/messaging_service.dart';
 import '../../../core/services/student_service.dart';
@@ -197,7 +198,9 @@ class _MessagesTabState extends State<MessagesTab> {
                             // Sculpted Search Field
                             ProSearchField(
                               controller: _searchCtrl,
-                              hintText: loc.searchChatsHint,
+                              hintText: isParent
+                                  ? loc.translate('searchParentChatsHint')
+                                  : loc.searchChatsHint,
                               query: _searchQuery,
                               onChanged: (val) =>
                                   setState(() => _searchQuery = val.trim()),
@@ -993,13 +996,19 @@ class _MessagesTabState extends State<MessagesTab> {
                             ),
                           );
                         } catch (e) {
+                          debugPrint(
+                              '[MessagesTab] Teacher chat open failed: $e');
+                          final friendly = e is OfflineActionException
+                              ? loc.translate('offlineActionRequiredMsg')
+                              : loc.translate('unableToOpenChatMsg');
                           messenger.showSnackBar(
                             SnackBar(
-                              content: Text(
-                                loc.tr('couldNotOpenChatMsg', {
-                                  'error': SupabaseService.cleanErrorMessage(e),
-                                }),
+                              behavior: SnackBarBehavior.floating,
+                              margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
                               ),
+                              content: Text(friendly),
                               backgroundColor: p.danger,
                             ),
                           );
@@ -1056,6 +1065,24 @@ class _MessagesTabState extends State<MessagesTab> {
     );
   }
 
+  void _showFloatingErrorSnackBar(
+    BuildContext context,
+    String message,
+    AppPalette p,
+  ) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+        ),
+        backgroundColor: p.danger,
+        content: Text(message),
+      ),
+    );
+  }
+
   Future<void> _startParentDirectChat(BuildContext context,
       {required String role}) async {
     final p = AppColors.of(context);
@@ -1064,7 +1091,13 @@ class _MessagesTabState extends State<MessagesTab> {
       AuthSessionService.instance.userId,
       parentEmail: AuthSessionService.instance.userEmail,
     );
-    final child = children.isNotEmpty ? children.first : null;
+    final selectedId = AuthSessionService.instance.selectedChildIdNotifier.value;
+    final child = children.isEmpty
+        ? null
+        : children.firstWhere(
+            (c) => c.id == selectedId,
+            orElse: () => children.first,
+          );
     final childHalaqahId = child?.halaqahId;
     final childHalaqah = child?.halaqahName ?? loc.studyCircleFallback;
     final halaqahs = HalaqahService.instance.halaqahs;
@@ -1095,17 +1128,12 @@ class _MessagesTabState extends State<MessagesTab> {
         _openConversation(context, convo);
       }
     } catch (e) {
+      debugPrint('[MessagesTab] Direct chat open failed: $e');
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              loc.tr('couldNotOpenChatMsg', {
-                'error': SupabaseService.cleanErrorMessage(e),
-              }),
-            ),
-            backgroundColor: p.danger,
-          ),
-        );
+        final friendly = e is OfflineActionException
+            ? loc.translate('offlineActionRequiredMsg')
+            : loc.translate('unableToOpenChatMsg');
+        _showFloatingErrorSnackBar(context, friendly, p);
       }
     }
   }

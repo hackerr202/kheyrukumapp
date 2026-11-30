@@ -34,7 +34,7 @@ class Student {
     this.dateOfBirth,
     this.gender,
     this.currentJuz = 30,
-    this.currentSurah = 67,
+    this.currentSurah = 78,
     this.currentAyah = 1,
     this.monthlyFeeStatus = 'pending',
     this.monthlyFeeAmount = 50.0,
@@ -67,7 +67,7 @@ class Student {
       dateOfBirth: JsonParsers.asNullableDateTime(json['date_of_birth']),
       gender: normalizeGender(JsonParsers.asNullableString(json['gender'])),
       currentJuz: JsonParsers.asInt(json['current_juz'], 30),
-      currentSurah: JsonParsers.asInt(json['current_surah'], 67),
+      currentSurah: JsonParsers.asInt(json['current_surah'], 78),
       currentAyah: JsonParsers.asInt(json['current_ayah'], 1),
       monthlyFeeStatus:
           JsonParsers.asNullableString(json['monthly_fee_status']) ?? 'pending',

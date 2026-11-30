@@ -23,6 +23,7 @@ import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/hijri_date_helper.dart';
+import '../../core/utils/surah_names.dart';
 import '../../widgets/announcement_banner.dart';
 import '../../widgets/kheyrukum_nav_bar.dart';
 import '../../widgets/offline_status_banner.dart';
@@ -385,10 +386,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         children: [
                                           Text(
                                             loc.tr('assalamuAlaikumUser', {
-                                              'name': displayName
-                                                  .trim()
-                                                  .split(RegExp(r'\s+'))
-                                                  .first,
+                                              'name': SurahNames.toTitleCase(
+                                                displayName
+                                                    .trim()
+                                                    .split(RegExp(r'\s+'))
+                                                    .first,
+                                              ),
                                             }),
                                             style: TextStyle(
                                               fontSize: 16.5,
@@ -429,7 +432,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                       ),
                                     ),
                                   ],
-                                  if (_currentTabIndex == 2) ...[
+                                  if (_currentTabIndex == 2 &&
+                                      currentRole != 'parent') ...[
                                     InkWell(
                                       onTap: () {
                                         HapticFeedback.selectionClick();

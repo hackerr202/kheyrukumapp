@@ -381,4 +381,86 @@ class SurahNames {
         return 'Surah $name';
     }
   }
+
+  static const List<(int, int)> _juzSurahRanges = [
+    (1, 2),
+    (2, 2),
+    (2, 3),
+    (3, 4),
+    (4, 4),
+    (4, 5),
+    (5, 6),
+    (6, 7),
+    (7, 8),
+    (8, 9),
+    (9, 11),
+    (11, 12),
+    (12, 14),
+    (15, 16),
+    (17, 18),
+    (18, 20),
+    (21, 22),
+    (23, 25),
+    (25, 27),
+    (27, 29),
+    (29, 33),
+    (33, 36),
+    (36, 39),
+    (39, 41),
+    (41, 45),
+    (46, 51),
+    (51, 57),
+    (58, 66),
+    (67, 77),
+    (78, 114),
+  ];
+
+  /// Returns `(startSurah, endSurah)` for Juz 1..30.
+  static (int start, int end) surahRangeForJuz(int juz) {
+    final safeJuz = juz.clamp(1, 30);
+    return _juzSurahRanges[safeJuz - 1];
+  }
+
+  /// Ensures [surah] belongs to [juz]; falls back to the first Surah of [juz]
+  /// so mismatched data like `Juz 30 • Surah Al-Fatiha` never renders.
+  static int validatedSurahForJuz(int juz, int surah) {
+    final (start, end) = surahRangeForJuz(juz);
+    if (surah >= start && surah <= end) {
+      return surah;
+    }
+    return start;
+  }
+
+  /// Computes progress within the student's current Juz based on Surah index
+  /// inside that Juz (e.g., Surah An-Naba in Juz 30 => 1/37, not 30/30).
+  static ({int completedInJuz, int totalInJuz, double progress})
+      juzProgressStats(int juz, int surah) {
+    final (start, end) = surahRangeForJuz(juz);
+    final validSurah = validatedSurahForJuz(juz, surah);
+    final total = (end - start + 1).clamp(1, 114);
+    final completed = (validSurah - start + 1).clamp(1, total);
+    final progress = (completed / total).clamp(0.04, 1.0);
+    return (
+      completedInJuz: completed,
+      totalInJuz: total,
+      progress: progress,
+    );
+  }
+
+  /// Normalizes ASCII words to Title Case (`ALI` -> `Ali`, `grade 1` -> `Grade 1`)
+  /// while preserving non-Latin scripts such as Arabic and Amharic.
+  static String toTitleCase(String input) {
+    final trimmed = input.trim();
+    if (trimmed.isEmpty) return '';
+    return trimmed
+        .split(RegExp(r'\s+'))
+        .map((word) {
+          if (word.isEmpty) return word;
+          final first = word[0];
+          final hasAsciiLetter = RegExp(r'[A-Za-z]').hasMatch(word);
+          if (!hasAsciiLetter) return word;
+          return '${first.toUpperCase()}${word.substring(1).toLowerCase()}';
+        })
+        .join(' ');
+  }
 }

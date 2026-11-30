@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import '../../core/services/storage_service.dart';
 import '../../core/services/student_service.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/surah_names.dart';
 import '../../widgets/pro_shimmer.dart';
 import '../../widgets/pro_ui_kit.dart';
 import '../messages/chat_screen.dart';
@@ -30,6 +32,7 @@ class PaymentsScreen extends StatefulWidget {
 
 class _PaymentsScreenState extends State<PaymentsScreen> {
   String _selectedFilter = 'all';
+  String? _selectedPaymentId;
 
   bool get _isSuperAdmin => AuthSessionService.instance.isSuperAdmin;
 
@@ -153,272 +156,330 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   // ===========================================================================
   Widget _buildParentView(
       BuildContext context, List<MonthlyPayment> payments, AppPalette p) {
-    MonthlyPayment? activePayment;
-    MonthlyPayment? rejectedPayment;
+    final loc = AppLocalizations.of(context);
+    return ValueListenableBuilder<String?>(
+      valueListenable: AuthSessionService.instance.selectedChildIdNotifier,
+      builder: (context, selectedChildId, _) {
+        MonthlyPayment? rejectedPayment;
+        final pendingDues = <MonthlyPayment>[];
+        final settledHistory = <MonthlyPayment>[];
 
-    for (final pay in payments) {
-      if (pay.isRejected && rejectedPayment == null) {
-        rejectedPayment = pay;
-      }
-      if ((pay.isPending || pay.isSubmitted || pay.isRejected) &&
-          activePayment == null) {
-        activePayment = pay;
-      }
-    }
+        for (final pay in payments) {
+          if (pay.isRejected && rejectedPayment == null) {
+            rejectedPayment = pay;
+          }
+          if (pay.isApproved) {
+            settledHistory.add(pay);
+          } else {
+            pendingDues.add(pay);
+          }
+        }
 
-    if (activePayment == null && payments.isNotEmpty) {
-      activePayment = payments.first;
-    }
+        MonthlyPayment? activePayment;
+        if (_selectedPaymentId != null) {
+          for (final pay in payments) {
+            if (pay.id == _selectedPaymentId) {
+              activePayment = pay;
+              break;
+            }
+          }
+        }
+        if (activePayment == null &&
+            selectedChildId != null &&
+            selectedChildId.isNotEmpty) {
+          for (final pay in pendingDues) {
+            if (pay.studentId == selectedChildId) {
+              activePayment = pay;
+              break;
+            }
+          }
+          if (activePayment == null) {
+            for (final pay in payments) {
+              if (pay.studentId == selectedChildId) {
+                activePayment = pay;
+                break;
+              }
+            }
+          }
+        }
+        if (activePayment == null && pendingDues.isNotEmpty) {
+          activePayment = pendingDues.first;
+        } else if (activePayment == null && payments.isNotEmpty) {
+          activePayment = payments.first;
+        }
 
-    return RefreshIndicator(
-      color: p.primary,
-      onRefresh: _handleRefresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        padding: EdgeInsets.fromLTRB(
-          20,
-          widget.embedded ? 8 : 16,
-          20,
-          widget.embedded ? 132 : 40,
-        ),
-        children: [
-          if (rejectedPayment != null &&
-              rejectedPayment.rejectionReason != null) ...[
-            ProCard(
-              accentStripeColor: p.danger,
-              borderColor: p.danger.withOpacity(0.45),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.error_outline_rounded, color: p.danger, size: 22),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          AppLocalizations.of(context)
-                              .translate('paymentVerificationRejectedTitle'),
-                          style: TextStyle(
-                            color: p.danger,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          AppLocalizations.of(context).tr('reasonLabelValue', {
-                            'reason': '${rejectedPayment.rejectionReason}',
-                          }),
-                          style: TextStyle(
-                            color: p.ink,
-                            fontSize: 12.5,
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        ElevatedButton.icon(
-                          onPressed: () =>
-                              _showUploadReceiptDialog(context, rejectedPayment!),
-                          icon: const Icon(Icons.upload_file_rounded, size: 16),
-                          label: Text(AppLocalizations.of(context)
-                              .translate('reuploadValidReceiptAction')),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: p.danger,
-                            foregroundColor: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
+        return RefreshIndicator(
+          color: p.primary,
+          onRefresh: _handleRefresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
             ),
-            const SizedBox(height: 16),
-          ],
-
-          if (activePayment != null)
-            ProHeroCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            padding: EdgeInsets.fromLTRB(
+              20,
+              widget.embedded ? 8 : 16,
+              20,
+              widget.embedded ? 132 : 40,
+            ),
+            children: [
+              if (rejectedPayment != null &&
+                  rejectedPayment.rejectionReason != null) ...[
+                ProCard(
+                  accentStripeColor: p.danger,
+                  borderColor: p.danger.withOpacity(0.45),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Icon(Icons.error_outline_rounded,
+                          color: p.danger, size: 22),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              AppLocalizations.of(context)
-                                  .translate('monthlyTuitionHeader'),
-                              style: const TextStyle(
-                                fontSize: 10.5,
+                              loc.translate('paymentVerificationRejectedTitle'),
+                              style: TextStyle(
+                                color: p.danger,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 1.0,
-                                color: AppColors.goldWarm,
+                                fontSize: 14,
                               ),
                             ),
-                            const SizedBox(height: 3),
+                            const SizedBox(height: 4),
                             Text(
-                              activePayment.month,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                            Text(
-                              AppLocalizations.of(context)
-                                  .tr('studentLineLabel', {
-                                'name': activePayment.studentName,
+                              loc.tr('reasonLabelValue', {
+                                'reason': '${rejectedPayment.rejectionReason}',
                               }),
                               style: TextStyle(
-                                fontSize: 12,
-                                color: Colors.white.withOpacity(0.78),
+                                color: p.ink,
+                                fontSize: 12.5,
+                                height: 1.35,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+                            ElevatedButton.icon(
+                              onPressed: () => _showUploadReceiptDialog(
+                                  context, rejectedPayment!),
+                              icon: const Icon(Icons.upload_file_rounded,
+                                  size: 16),
+                              label: Text(loc
+                                  .translate('reuploadValidReceiptAction')),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: p.danger,
+                                foregroundColor: Colors.white,
                               ),
                             ),
                           ],
                         ),
                       ),
-                      _buildStatusBadge(activePayment.status, p, onHero: true),
                     ],
                   ),
-                  const SizedBox(height: 18),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.baseline,
-                    textBaseline: TextBaseline.alphabetic,
+                ),
+                const SizedBox(height: 16),
+              ],
+
+              if (activePayment != null)
+                ProHeroCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        AppLocalizations.of(context)
-                            .formatCurrency(activePayment.amount),
-                        style: const TextStyle(
-                          fontSize: 32,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  loc.translate('monthlyTuitionHeader'),
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 1.0,
+                                    color: AppColors.goldWarm,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  activePayment.month,
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Text(
+                                  loc.tr('studentLineLabel', {
+                                    'name': SurahNames.toTitleCase(
+                                        activePayment.studentName),
+                                  }),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.white.withOpacity(0.84),
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _buildStatusBadge(activePayment.status, p,
+                              onHero: true),
+                        ],
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        AppLocalizations.of(context)
-                            .translate('perMonthlyFeeSuffix'),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: Colors.white.withOpacity(0.75),
-                        ),
+                      const SizedBox(height: 18),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.baseline,
+                        textBaseline: TextBaseline.alphabetic,
+                        children: [
+                          Text(
+                            loc.formatCurrency(activePayment.amount),
+                            style: const TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            loc.translate('perMonthlyFeeSuffix'),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: Colors.white.withOpacity(0.75),
+                            ),
+                          ),
+                        ],
                       ),
+                      const SizedBox(height: 16),
+                      if (activePayment.isApproved)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.check_circle_rounded,
+                                  color: Color(0xFF4ADE80), size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  loc.tr('verifiedApprovedByLine', {
+                                    'name': activePayment.displayReviewerName ??
+                                        loc.translate('centerDirectorFallback'),
+                                  }),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else if (activePayment.isSubmitted)
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.hourglass_top_rounded,
+                                  color: AppColors.goldWarm, size: 18),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  loc.translate('receiptUploadedVerifyingMsg'),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElevatedButton.icon(
+                            onPressed: () => _showUploadReceiptDialog(
+                                context, activePayment!),
+                            icon: const Icon(Icons.cloud_upload_rounded,
+                                size: 18),
+                            label: Text(loc
+                                .translate('uploadReceiptScreenshotAction')),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.goldWarm,
+                              foregroundColor: const Color(0xFF102322),
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  if (activePayment.isApproved)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.14),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.check_circle_rounded,
-                              color: Color(0xFF4ADE80), size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              AppLocalizations.of(context)
-                                  .tr('verifiedApprovedByLine', {
-                                'name': activePayment.displayReviewerName ??
-                                    AppLocalizations.of(context)
-                                        .translate('centerDirectorFallback'),
-                              }),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else if (activePayment.isSubmitted)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.14),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.hourglass_top_rounded,
-                              color: AppColors.goldWarm, size: 18),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              AppLocalizations.of(context)
-                                  .translate('receiptUploadedVerifyingMsg'),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                  else
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () =>
-                            _showUploadReceiptDialog(context, activePayment!),
-                        icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                        label: Text(AppLocalizations.of(context)
-                            .translate('uploadReceiptScreenshotAction')),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppColors.goldWarm,
-                          foregroundColor: const Color(0xFF102322),
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                        ),
-                      ),
-                    ),
-                ],
+                )
+              else
+                ProEmptyState(
+                  icon: Icons.receipt_long_outlined,
+                  title: loc.translate('noTuitionDueTitle'),
+                  message: loc.translate('noTuitionDueDesc'),
+                ),
+
+              const SizedBox(height: 20),
+
+              // Bank & Digital Channels
+              _buildPaymentChannelsCard(
+                context: context,
+                p: p,
+                allowEdit: false,
               ),
-            )
-          else
-            ProEmptyState(
-              icon: Icons.receipt_long_outlined,
-              title:
-                  AppLocalizations.of(context).translate('noTuitionDueTitle'),
-              message:
-                  AppLocalizations.of(context).translate('noTuitionDueDesc'),
-            ),
 
-          const SizedBox(height: 20),
+              const SizedBox(height: 22),
 
-          // Bank & Digital Channels
-          _buildPaymentChannelsCard(
-            context: context,
-            p: p,
-            allowEdit: false,
+              if (pendingDues.isNotEmpty) ...[
+                ProSectionHeader(
+                  title: loc.tr('pendingDuesTitle', {
+                    'count': '${pendingDues.length}',
+                  }),
+                  subtitle: pendingDues.length > 1
+                      ? loc.translate('tapInvoiceToPayHint')
+                      : null,
+                ),
+                const SizedBox(height: 12),
+                ...pendingDues.map(
+                  (pay) => _buildPaymentItemCard(
+                    pay,
+                    p,
+                    isSelected: activePayment?.id == pay.id,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _selectedPaymentId = pay.id);
+                      AuthSessionService.instance.selectChild(pay.studentId);
+                    },
+                  ),
+                ),
+                const SizedBox(height: 16),
+              ],
+
+              if (settledHistory.isNotEmpty) ...[
+                ProSectionHeader(
+                  title: loc.tr('paymentHistoryCount', {
+                    'count': '${settledHistory.length}',
+                  }),
+                ),
+                const SizedBox(height: 12),
+                ...settledHistory.map((pay) => _buildPaymentItemCard(pay, p)),
+              ],
+            ],
           ),
-
-          const SizedBox(height: 24),
-
-          if (payments.isNotEmpty) ...[
-            ProSectionHeader(
-              title: AppLocalizations.of(context).tr('paymentHistoryCount', {
-                'count': '${payments.length}',
-              }),
-            ),
-            const SizedBox(height: 12),
-            ...payments.map((pay) => _buildPaymentItemCard(pay, p)),
-          ],
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -939,11 +1000,19 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     );
   }
 
-  Widget _buildPaymentItemCard(MonthlyPayment payment, AppPalette p) {
+  Widget _buildPaymentItemCard(
+    MonthlyPayment payment,
+    AppPalette p, {
+    VoidCallback? onTap,
+    bool isSelected = false,
+  }) {
     final loc = AppLocalizations.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: ProCard(
+        onTap: onTap,
+        accentStripeColor: isSelected ? p.primary : null,
+        borderColor: isSelected ? p.primary : null,
         padding: const EdgeInsets.all(14),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -953,7 +1022,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    '${payment.month} — ${payment.studentName}',
+                    '${payment.month} — ${SurahNames.toTitleCase(payment.studentName)}',
                     style: TextStyle(
                       fontWeight: FontWeight.w700,
                       fontSize: 14,
@@ -962,7 +1031,24 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   ),
                 ),
                 const SizedBox(width: 8),
+                if (isSelected) ...[
+                  ProStatusPill(
+                    label: loc.translate('selectedForPaymentTag'),
+                    color: p.primary,
+                  ),
+                  const SizedBox(width: 6),
+                ],
                 _buildStatusBadge(payment.status, p),
+                if (onTap != null) ...[
+                  const SizedBox(width: 4),
+                  Icon(
+                    Directionality.of(context) == TextDirection.rtl
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 18,
+                    color: isSelected ? p.primary : p.inkMuted,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 8),
@@ -1085,6 +1171,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   context: context,
                   p: p,
                   label: loc.translate(channels[i].labelKey),
+                  accountName: channels[i].accountName,
                   accountNumber: channels[i].accountNumber,
                 ),
               ],
@@ -1112,9 +1199,11 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     required BuildContext context,
     required AppPalette p,
     required String label,
+    String accountName = '',
     required String accountNumber,
   }) {
     final loc = AppLocalizations.of(context);
+    final cleanHolder = accountName.trim();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
       decoration: BoxDecoration(
@@ -1130,9 +1219,26 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               children: [
                 Text(
                   label,
-                  style: TextStyle(fontSize: 11.5, color: p.inkSecondary),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.inkSecondary,
+                  ),
                 ),
-                const SizedBox(height: 2),
+                if (cleanHolder.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    cleanHolder,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: p.inkMuted,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                const SizedBox(height: 3),
                 Text(
                   accountNumber,
                   style: TextStyle(
@@ -1146,40 +1252,14 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
               ],
             ),
           ),
-          InkWell(
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: accountNumber));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text(
-                    loc.tr('copiedLabelMsg', {'label': label}),
-                  ),
-                ),
-              );
-            },
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                color: p.primarySoft,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(Icons.copy_rounded, size: 14, color: p.primary),
-                  const SizedBox(width: 5),
-                  Text(
-                    loc.copyAction,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: p.primary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          const SizedBox(width: 8),
+          _CopyAccountButton(
+            accountNumber: accountNumber,
+            label: label,
+            copyLabel: loc.copyAction,
+            copiedLabel: loc.translate('copiedShortAction'),
+            copiedSnackText: loc.tr('copiedLabelMsg', {'label': label}),
+            p: p,
           ),
         ],
       ),
@@ -1332,15 +1412,57 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 
   Widget _buildStatusBadge(String status, AppPalette p, {bool onHero = false}) {
     final loc = AppLocalizations.of(context);
-    Color color = p.gold;
+    Color color = onHero ? AppColors.goldWarm : p.gold;
     final label = loc.localizedPaymentStatus(status);
 
     if (status == 'approved') {
       color = onHero ? const Color(0xFF4ADE80) : p.success;
     } else if (status == 'submitted') {
-      color = onHero ? AppColors.goldWarm : p.info;
+      color = onHero ? const Color(0xFF7DD3FC) : p.info;
     } else if (status == 'rejected' || status == 'overdue') {
       color = onHero ? const Color(0xFFFCA5A5) : p.danger;
+    }
+
+    if (onHero) {
+      final isPendingOnHero = status == 'pending';
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: isPendingOnHero
+              ? AppColors.goldWarm
+              : Colors.black.withOpacity(0.28),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isPendingOnHero
+                ? AppColors.goldWarm
+                : color.withOpacity(0.75),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: isPendingOnHero ? const Color(0xFF102322) : color,
+                shape: BoxShape.circle,
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                color: isPendingOnHero ? const Color(0xFF102322) : Colors.white,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ],
+        ),
+      );
     }
 
     return ProStatusPill(label: label, color: color, showDot: true);
@@ -2605,6 +2727,97 @@ class _EditPaymentChannelsDialogState
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CopyAccountButton extends StatefulWidget {
+  final String accountNumber;
+  final String label;
+  final String copyLabel;
+  final String copiedLabel;
+  final String copiedSnackText;
+  final AppPalette p;
+
+  const _CopyAccountButton({
+    required this.accountNumber,
+    required this.label,
+    required this.copyLabel,
+    required this.copiedLabel,
+    required this.copiedSnackText,
+    required this.p,
+  });
+
+  @override
+  State<_CopyAccountButton> createState() => _CopyAccountButtonState();
+}
+
+class _CopyAccountButtonState extends State<_CopyAccountButton> {
+  bool _copied = false;
+  Timer? _resetTimer;
+
+  @override
+  void dispose() {
+    _resetTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleCopy() {
+    HapticFeedback.lightImpact();
+    Clipboard.setData(ClipboardData(text: widget.accountNumber));
+    _resetTimer?.cancel();
+    setState(() => _copied = true);
+    _resetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) {
+        setState(() => _copied = false);
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        content: Text(widget.copiedSnackText),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeColor = _copied ? widget.p.success : widget.p.primary;
+    final bgColor =
+        _copied ? widget.p.success.withOpacity(0.14) : widget.p.primarySoft;
+
+    return InkWell(
+      onTap: _handleCopy,
+      borderRadius: BorderRadius.circular(10),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _copied ? Icons.check_rounded : Icons.copy_rounded,
+              size: 14,
+              color: activeColor,
+            ),
+            const SizedBox(width: 5),
+            Text(
+              _copied ? widget.copiedLabel : widget.copyLabel,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: activeColor,
+              ),
+            ),
+          ],
         ),
       ),
     );

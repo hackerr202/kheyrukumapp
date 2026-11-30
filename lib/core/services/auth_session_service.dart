@@ -16,6 +16,14 @@ class AuthSessionService {
   static final AuthSessionService instance = AuthSessionService._();
 
   final ValueNotifier<String> roleNotifier = ValueNotifier<String>('parent');
+  final ValueNotifier<String?> selectedChildIdNotifier =
+      ValueNotifier<String?>(null);
+
+  void selectChild(String? studentId) {
+    final trimmed = studentId?.trim();
+    selectedChildIdNotifier.value =
+        (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
 
   String _userId = '';
   String _userName = '';
@@ -251,6 +259,7 @@ class AuthSessionService {
     _assignedHalaqahId = '';
     _assignedHalaqahName = '';
     roleNotifier.value = 'parent';
+    selectedChildIdNotifier.value = null;
     // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     roleNotifier.notifyListeners();
     StorageService.clearSignedUrlCache();
