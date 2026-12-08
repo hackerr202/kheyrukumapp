@@ -10,9 +10,18 @@
 --      non-admin message sends never fail on a secondary conversations UPDATE.
 --   4. Upgrades get_messageable_contacts() and create_direct_conversation() so
 --      Parents can always message active Directors/Admins and their children's
---      Ustazs (matching via parent_students, students.parent_id, or parent_email;
---      teacher matched via halaqahs.teacher_id, profiles.halaqah_id, or halaqah_name).
+--      Ustazs using only real schema columns (public.parent_students for
+--      parent-student links, public.students.halaqah_id, public.halaqahs, and
+--      public.profiles), fixing the 42703 "column s.parent_id does not exist"
+--      crash introduced in migration_08 and migration_10.
 -- ==============================================================================
+
+-- ------------------------------------------------------------------------------
+-- 0. DEFENSIVE SCHEMA GUARDS
+-- ------------------------------------------------------------------------------
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS halaqah_id UUID;
+ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS halaqah_name TEXT;
+ALTER TABLE public.conversations ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT NOW();
 
 -- ------------------------------------------------------------------------------
 -- 1. BACKFILL MISSING CONVERSATION PARTICIPANTS
@@ -190,14 +199,13 @@ SET search_path = public, pg_temp
 AS $$
 DECLARE
     v_role TEXT;
-    v_email TEXT;
 BEGIN
     IF NOT public.is_active_user() THEN
         RETURN;
     END IF;
 
-    SELECT p.role::text, LOWER(TRIM(COALESCE(p.email, '')))
-    INTO v_role, v_email
+    SELECT p.role::text
+    INTO v_role
     FROM public.profiles p
     WHERE p.id = auth.uid();
 
@@ -252,25 +260,17 @@ BEGIN
                       )
                       OR EXISTS (
                           SELECT 1
-                          FROM public.students s
+                          FROM public.parent_students ps
+                          JOIN public.students s ON s.id = ps.student_id
                           LEFT JOIN public.halaqahs h ON h.id = s.halaqah_id
                           LEFT JOIN public.profiles me ON me.id = auth.uid()
-                          WHERE (
-                              s.parent_id = p.id
-                              OR (
-                                  NULLIF(TRIM(COALESCE(p.email, '')), '') IS NOT NULL
-                                  AND LOWER(TRIM(COALESCE(s.parent_email, ''))) = LOWER(TRIM(p.email))
-                              )
-                          )
+                          WHERE ps.parent_id = p.id
                             AND (
                                 h.teacher_id = auth.uid()
                                 OR (me.halaqah_id IS NOT NULL AND s.halaqah_id = me.halaqah_id)
                                 OR (
-                                    NULLIF(TRIM(COALESCE(s.halaqah_name, '')), '') IS NOT NULL
-                                    AND (
-                                        LOWER(TRIM(COALESCE(h.name, ''))) = LOWER(TRIM(s.halaqah_name))
-                                        OR LOWER(TRIM(COALESCE(me.halaqah_name, ''))) = LOWER(TRIM(s.halaqah_name))
-                                    )
+                                    NULLIF(TRIM(COALESCE(me.halaqah_name, '')), '') IS NOT NULL
+                                    AND LOWER(TRIM(COALESCE(h.name, ''))) = LOWER(TRIM(me.halaqah_name))
                                 )
                             )
                       )
@@ -310,30 +310,16 @@ BEGIN
               p.role::text = 'teacher'
               AND EXISTS (
                   SELECT 1
-                  FROM public.students s
-                  LEFT JOIN public.parent_students ps
-                    ON ps.student_id = s.id AND ps.parent_id = auth.uid()
-                  LEFT JOIN public.halaqahs h
-                    ON h.id = s.halaqah_id
-                    OR (
-                        s.halaqah_id IS NULL
-                        AND NULLIF(TRIM(COALESCE(s.halaqah_name, '')), '') IS NOT NULL
-                        AND LOWER(TRIM(h.name)) = LOWER(TRIM(s.halaqah_name))
-                    )
-                  WHERE (
-                      ps.parent_id = auth.uid()
-                      OR s.parent_id = auth.uid()
-                      OR (
-                          v_email <> ''
-                          AND LOWER(TRIM(COALESCE(s.parent_email, ''))) = v_email
-                      )
-                  )
+                  FROM public.parent_students ps
+                  JOIN public.students s ON s.id = ps.student_id
+                  LEFT JOIN public.halaqahs h ON h.id = s.halaqah_id
+                  WHERE ps.parent_id = auth.uid()
                     AND (
                         h.teacher_id = p.id
                         OR (p.halaqah_id IS NOT NULL AND p.halaqah_id = s.halaqah_id)
                         OR (
-                            NULLIF(TRIM(COALESCE(s.halaqah_name, '')), '') IS NOT NULL
-                            AND LOWER(TRIM(COALESCE(p.halaqah_name, ''))) = LOWER(TRIM(s.halaqah_name))
+                            NULLIF(TRIM(COALESCE(p.halaqah_name, '')), '') IS NOT NULL
+                            AND LOWER(TRIM(COALESCE(h.name, ''))) = LOWER(TRIM(p.halaqah_name))
                         )
                     )
               )
@@ -380,7 +366,6 @@ DECLARE
     v_halaqah_id UUID := NULL;
     v_caller_name TEXT;
     v_other_name TEXT;
-    v_caller_email TEXT;
 BEGIN
     IF NOT public.is_active_user() THEN
         RETURN jsonb_build_object('success', false, 'message', 'Active authenticated session required.');
@@ -402,8 +387,6 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'message', 'Recipient account is unavailable.');
     END IF;
 
-    v_caller_email := LOWER(TRIM(COALESCE(v_caller.email, '')));
-
     -- Admins/superadmins can always talk to anyone, and anyone can always talk to admins/superadmins
     IF v_caller.role::text IN ('superadmin', 'admin')
        OR v_other.role::text IN ('superadmin', 'admin') THEN
@@ -411,33 +394,21 @@ BEGIN
     ELSIF v_caller.role::text = 'parent' AND v_other.role::text = 'teacher' THEN
         v_allowed := EXISTS (
             SELECT 1
-            FROM public.students s
-            LEFT JOIN public.parent_students ps
-              ON ps.student_id = s.id AND ps.parent_id = auth.uid()
-            LEFT JOIN public.halaqahs h
-              ON h.id = s.halaqah_id
-              OR (
-                  s.halaqah_id IS NULL
-                  AND NULLIF(TRIM(COALESCE(s.halaqah_name, '')), '') IS NOT NULL
-                  AND LOWER(TRIM(h.name)) = LOWER(TRIM(s.halaqah_name))
-              )
-            WHERE (
-                ps.parent_id = auth.uid()
-                OR s.parent_id = auth.uid()
-                OR (
-                    v_caller_email <> ''
-                    AND LOWER(TRIM(COALESCE(s.parent_email, ''))) = v_caller_email
-                )
-            )
+            FROM public.parent_students ps
+            JOIN public.students s ON s.id = ps.student_id
+            LEFT JOIN public.halaqahs h ON h.id = s.halaqah_id
+            WHERE ps.parent_id = auth.uid()
               AND (
                   h.teacher_id = v_other.id
                   OR (v_other.halaqah_id IS NOT NULL AND v_other.halaqah_id = s.halaqah_id)
                   OR (
-                      NULLIF(TRIM(COALESCE(s.halaqah_name, '')), '') IS NOT NULL
-                      AND LOWER(TRIM(COALESCE(v_other.halaqah_name, ''))) = LOWER(TRIM(s.halaqah_name))
+                      NULLIF(TRIM(COALESCE(v_other.halaqah_name, '')), '') IS NOT NULL
+                      AND LOWER(TRIM(COALESCE(h.name, ''))) = LOWER(TRIM(v_other.halaqah_name))
                   )
               )
         );
+    ELSIF v_caller.role::text = 'teacher' AND v_other.role::text = 'teacher' THEN
+        v_allowed := TRUE;
     END IF;
 
     IF NOT v_allowed THEN
@@ -563,3 +534,5 @@ $$;
 
 REVOKE ALL ON FUNCTION public.create_direct_conversation(UUID, TEXT, UUID, TEXT) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.create_direct_conversation(UUID, TEXT, UUID, TEXT) TO authenticated;
+
+NOTIFY pgrst, 'reload schema';
