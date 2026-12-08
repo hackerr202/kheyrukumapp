@@ -380,24 +380,39 @@ class HomeworkService {
   }
 
   /// Get assignments assigned to a specific Halaqah (or all if empty/admin).
-  List<HomeworkAssignment> getAssignmentsForHalaqah(String halaqahName) {
-    if (halaqahName.trim().isEmpty || halaqahName.toLowerCase() == 'all') {
+  List<HomeworkAssignment> getAssignmentsForHalaqah(
+    String halaqahName, {
+    String? halaqahId,
+  }) {
+    final qId = halaqahId?.trim() ?? '';
+    final qName = halaqahName.trim().toLowerCase();
+    if (qId.isEmpty && (qName.isEmpty || qName == 'all')) {
       return List.unmodifiable(_assignments);
     }
     return _assignments.where((a) {
-      return a.halaqahName.toLowerCase().contains(halaqahName.toLowerCase()) ||
-          halaqahName.toLowerCase().contains(a.halaqahName.toLowerCase()) ||
-          (AuthSessionService.instance.assignedHalaqahId.isNotEmpty &&
-              a.halaqahId == AuthSessionService.instance.assignedHalaqahId);
+      if (qId.isNotEmpty && a.halaqahId == qId) {
+        return true;
+      }
+      if (qId.isEmpty &&
+          AuthSessionService.instance.isTeacher &&
+          AuthSessionService.instance.assignedHalaqahId.isNotEmpty &&
+          a.halaqahId == AuthSessionService.instance.assignedHalaqahId) {
+        return true;
+      }
+      final aName = a.halaqahName.trim().toLowerCase();
+      return aName.isNotEmpty &&
+          qName.isNotEmpty &&
+          (aName.contains(qName) || qName.contains(aName));
     }).toList();
   }
 
   /// Get all assignments for a student's halaqah.
   List<HomeworkAssignment> getAssignmentsForStudent(
     String studentId,
-    String halaqahName,
-  ) {
-    return getAssignmentsForHalaqah(halaqahName);
+    String halaqahName, {
+    String? halaqahId,
+  }) {
+    return getAssignmentsForHalaqah(halaqahName, halaqahId: halaqahId);
   }
 
   /// Get the submission state of a specific student for a given assignment.

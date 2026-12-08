@@ -31,11 +31,13 @@ class HomeworkTab extends StatefulWidget {
 }
 
 class _HomeworkTabState extends State<HomeworkTab> {
-  int _selectedChildIndex = 0;
   String _teacherFilter = 'all';
 
   Future<void> _handleRefresh() async {
-    await HomeworkService.instance.refreshAll();
+    await Future.wait([
+      StudentService.instance.refreshAll(),
+      HomeworkService.instance.refreshAll(),
+    ]);
   }
 
   Widget _buildHomeworkSummaryStrip({
@@ -107,22 +109,35 @@ class _HomeworkTabState extends State<HomeworkTab> {
     return ValueListenableBuilder<String>(
       valueListenable: AuthSessionService.instance.roleNotifier,
       builder: (context, currentRole, _) {
-        if (currentRole == 'teacher') {
-          return _buildTeacherView(context, p);
-        } else if (currentRole == 'parent') {
-          return _buildParentView(context, p);
-        } else if (currentRole == 'admin' || currentRole == 'superadmin') {
-          return _buildAdminView(context, p);
-        }
-        return Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: ProEmptyState(
-              icon: Icons.lock_outline_rounded,
-              title: loc.accessRestrictedTitle,
-              message: loc.sessionPermissionsUnverified,
-            ),
-          ),
+        return StreamBuilder<List<Student>>(
+          stream: StudentService.instance.studentsStream,
+          initialData: StudentService.instance.allStudents,
+          builder: (context, studentSnap) {
+            final isStudentsLoading =
+                studentSnap.connectionState == ConnectionState.waiting &&
+                    StudentService.instance.allStudents.isEmpty;
+            if (currentRole == 'teacher') {
+              return _buildTeacherView(context, p);
+            } else if (currentRole == 'parent') {
+              return _buildParentView(
+                context,
+                p,
+                isStudentsLoading: isStudentsLoading,
+              );
+            } else if (currentRole == 'admin' || currentRole == 'superadmin') {
+              return _buildAdminView(context, p);
+            }
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: ProEmptyState(
+                  icon: Icons.lock_outline_rounded,
+                  title: loc.accessRestrictedTitle,
+                  message: loc.sessionPermissionsUnverified,
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -766,12 +781,20 @@ class _HomeworkTabState extends State<HomeworkTab> {
   // ===========================================================================
   // 2. PARENT VIEW
   // ===========================================================================
-  Widget _buildParentView(BuildContext context, AppPalette p) {
+  Widget _buildParentView(
+    BuildContext context,
+    AppPalette p, {
+    bool isStudentsLoading = false,
+  }) {
     final loc = AppLocalizations.of(context);
     final children = StudentService.instance.getStudentsForParent(
       AuthSessionService.instance.userId,
       parentEmail: AuthSessionService.instance.userEmail,
     );
+
+    if (isStudentsLoading && children.isEmpty) {
+      return const ProCardListSkeleton();
+    }
 
     if (children.isEmpty) {
       return RefreshIndicator(
@@ -791,23 +814,30 @@ class _HomeworkTabState extends State<HomeworkTab> {
       );
     }
 
-    final safeIndex = _selectedChildIndex.clamp(0, children.length - 1);
-    final activeChild = children[safeIndex];
+    return ValueListenableBuilder<String?>(
+      valueListenable: AuthSessionService.instance.selectedChildIdNotifier,
+      builder: (context, selectedChildId, _) {
+        final matchedIndex = selectedChildId == null
+            ? -1
+            : children.indexWhere((c) => c.id == selectedChildId);
+        final safeIndex = matchedIndex >= 0 ? matchedIndex : 0;
+        final activeChild = children[safeIndex];
 
-    return StreamBuilder<List<HomeworkAssignment>>(
-      stream: HomeworkService.instance.assignmentsStream,
-      initialData: HomeworkService.instance.allAssignments,
-      builder: (context, assignSnap) {
-        return StreamBuilder<List<HomeworkSubmission>>(
-          stream: HomeworkService.instance.submissionsStream,
-          initialData: HomeworkService.instance.allSubmissions,
-          builder: (context, subSnap) {
-            final loc = AppLocalizations.of(context);
-            final assignments = HomeworkService.instance
-                .getAssignmentsForStudent(
-                  activeChild.id,
-                  activeChild.halaqahName,
-                );
+        return StreamBuilder<List<HomeworkAssignment>>(
+          stream: HomeworkService.instance.assignmentsStream,
+          initialData: HomeworkService.instance.allAssignments,
+          builder: (context, assignSnap) {
+            return StreamBuilder<List<HomeworkSubmission>>(
+              stream: HomeworkService.instance.submissionsStream,
+              initialData: HomeworkService.instance.allSubmissions,
+              builder: (context, subSnap) {
+                final loc = AppLocalizations.of(context);
+                final assignments = HomeworkService.instance
+                    .getAssignmentsForStudent(
+                      activeChild.id,
+                      activeChild.halaqahName,
+                      halaqahId: activeChild.halaqahId,
+                    );
             final allSubmissions =
                 subSnap.data ?? HomeworkService.instance.allSubmissions;
             if ((assignSnap.connectionState == ConnectionState.waiting ||
@@ -857,8 +887,8 @@ class _HomeworkTabState extends State<HomeworkTab> {
                                   final child = children[index];
                                   final isSelected = index == safeIndex;
                                   return GestureDetector(
-                                    onTap: () => setState(
-                                        () => _selectedChildIndex = index),
+                                    onTap: () => AuthSessionService.instance
+                                        .selectChild(child.id),
                                     child: AnimatedContainer(
                                       duration:
                                           const Duration(milliseconds: 180),
@@ -994,6 +1024,8 @@ class _HomeworkTabState extends State<HomeworkTab> {
             );
           },
         );
+      },
+    );
       },
     );
   }
