@@ -71,7 +71,21 @@ class ConnectivityService with WidgetsBindingObserver {
       debugPrint('[ConnectivityService] Stream setup note: $e');
     }
 
-    await checkNow();
+    // Non-blocking OS interface check so cold start never stalls on DNS/TLS sockets.
+    try {
+      final results = await Connectivity().checkConnectivity().timeout(
+            const Duration(milliseconds: 500),
+            onTimeout: () => const [ConnectivityResult.none],
+          );
+      final hasInterface =
+          results.isNotEmpty && results.any((r) => r != ConnectivityResult.none);
+      isOnlineNotifier.value = hasInterface;
+      if (hasInterface && !kIsWeb) {
+        unawaited(_probeBackendReachability().then(_setOnlineState));
+      }
+    } catch (e) {
+      debugPrint('[ConnectivityService] Fast startup check note: $e');
+    }
   }
 
   @override
@@ -123,13 +137,13 @@ class ConnectivityService with WidgetsBindingObserver {
     Socket? socket;
     try {
       final addresses = await InternetAddress.lookup(host)
-          .timeout(const Duration(seconds: 3));
+          .timeout(const Duration(seconds: 2));
       if (addresses.isEmpty) return false;
 
       socket = await Socket.connect(
         host,
         443,
-        timeout: const Duration(seconds: 3),
+        timeout: const Duration(seconds: 2),
       );
       return true;
     } catch (_) {

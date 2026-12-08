@@ -15,6 +15,7 @@ class AuthSessionService {
 
   static final AuthSessionService instance = AuthSessionService._();
 
+  static const String _lastUidKey = 'last_authenticated_uid';
   final ValueNotifier<String> roleNotifier = ValueNotifier<String>('parent');
   final ValueNotifier<String?> selectedChildIdNotifier =
       ValueNotifier<String?>(null);
@@ -54,6 +55,9 @@ class AuthSessionService {
 
   Future<void> _saveCachedProfile({bool isSuspended = false}) async {
     if (_userId.isEmpty) return;
+    if (!isSuspended) {
+      await LocalStorageService.instance.saveString(_lastUidKey, _userId);
+    }
     await LocalStorageService.instance.saveUserJsonMap(_userId, 'profile', {
       'id': _userId,
       'full_name': _userName,
@@ -68,27 +72,20 @@ class AuthSessionService {
     });
   }
 
-  /// Restores user session metadata from encrypted-path user-scoped cache when
-  /// offline or experiencing startup timeout. Blocks locally cached suspended users.
-  Future<bool> loadCachedProfileForCurrentUser() async {
-    final user = SupabaseService.instance.currentUser;
-    if (user == null) {
-      clearSession();
-      return false;
-    }
-
-    final cached =
-        await LocalStorageService.instance.getUserJsonMap(user.id, 'profile');
+  Future<bool> _applyCachedProfileMap(
+    String uid,
+    Map<String, dynamic>? cached, {
+    String? authEmail,
+  }) async {
     if (cached == null) return false;
-
     if (cached['is_suspended'] == true) {
-      await _wipeSuspendedUser(user.id);
+      await _wipeSuspendedUser(uid);
       return false;
     }
 
-    _userId = cached['id']?.toString() ?? user.id;
+    _userId = cached['id']?.toString() ?? uid;
     _userName = cached['full_name']?.toString() ?? _userName;
-    _userEmail = cached['email']?.toString() ?? user.email ?? _userEmail;
+    _userEmail = cached['email']?.toString() ?? authEmail ?? _userEmail;
     _userPhone = cached['phone']?.toString() ?? _userPhone;
     _avatarUrl = cached['avatar_url']?.toString();
     final role = (cached['role'] ?? 'parent').toString().toLowerCase().trim();
@@ -104,9 +101,39 @@ class AuthSessionService {
     return true;
   }
 
+  /// Fast disk-only profile restore for instant cold-start before Supabase finishes
+  /// initializing or when offline. Never performs network I/O.
+  Future<bool> loadCachedProfileForLastUser() async {
+    final user = SupabaseService.instance.currentUser;
+    final uid = (user?.id ??
+            await LocalStorageService.instance.getString(_lastUidKey) ??
+            '')
+        .trim();
+    if (uid.isEmpty) return false;
+
+    final cached =
+        await LocalStorageService.instance.getUserJsonMap(uid, 'profile');
+    return _applyCachedProfileMap(uid, cached, authEmail: user?.email);
+  }
+
+  /// Restores user session metadata from encrypted-path user-scoped cache when
+  /// offline or experiencing startup timeout. Blocks locally cached suspended users.
+  Future<bool> loadCachedProfileForCurrentUser() async {
+    final user = SupabaseService.instance.currentUser;
+    if (user == null) {
+      clearSession();
+      return false;
+    }
+
+    final cached =
+        await LocalStorageService.instance.getUserJsonMap(user.id, 'profile');
+    return _applyCachedProfileMap(user.id, cached, authEmail: user.email);
+  }
+
   Future<void> _wipeSuspendedUser(String uid) async {
     clearSession();
     try {
+      await LocalStorageService.instance.remove(_lastUidKey);
       await OfflineSyncService.instance.clearForUser(uid);
       await LocalStorageService.instance.clearUserCaches(uid);
     } catch (_) {}
@@ -204,13 +231,15 @@ class AuthSessionService {
       // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
       roleNotifier.notifyListeners();
 
-      try {
-        await PushNotificationService.instance.registerDeviceToken();
-        await PushNotificationService.instance
-            .syncRoleSubscription(roleNotifier.value);
-      } catch (e) {
-        debugPrint('[AuthSessionService] Push registration note: $e');
-      }
+      unawaited(() async {
+        try {
+          await PushNotificationService.instance.registerDeviceToken();
+          await PushNotificationService.instance
+              .syncRoleSubscription(roleNotifier.value);
+        } catch (e) {
+          debugPrint('[AuthSessionService] Push registration note: $e');
+        }
+      }());
       return true;
     } catch (e) {
       debugPrint('[AuthSessionService] Error loading profile: $e');
@@ -260,6 +289,7 @@ class AuthSessionService {
     _assignedHalaqahName = '';
     roleNotifier.value = 'parent';
     selectedChildIdNotifier.value = null;
+    unawaited(LocalStorageService.instance.remove(_lastUidKey));
     // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     roleNotifier.notifyListeners();
     StorageService.clearSignedUrlCache();

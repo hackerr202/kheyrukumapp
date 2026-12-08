@@ -206,7 +206,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _bootstrapCloudServices() async {
-    await AuthSessionService.instance.syncFromSupabaseProfile();
+    if (!ConnectivityService.instance.isOnline) {
+      // Offline cold-start: hydrate every module cache immediately with zero wait.
+      await Future.wait([
+        HalaqahService.instance.fetchHalaqahs(),
+        StudentService.instance.refreshAll(),
+        AnnouncementService.instance.refreshAndSubscribe(),
+        HomeworkService.instance.refreshAll(),
+        AbsenceService.instance.refreshAll(),
+        MessagingService.instance.refreshAndSubscribe(),
+        PaymentService.instance.refreshAndSubscribe(),
+      ]);
+      _recomputeUnreadMessages();
+      return;
+    }
+
+    await SupabaseService.ensureInitialized().timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => false,
+    );
+    if (!mounted) return;
+
+    final active = await AuthSessionService.instance.syncFromSupabaseProfile();
+    if (!active && mounted && SupabaseService.instance.currentUser == null) {
+      Navigator.of(context, rootNavigator: true)
+          .pushNamedAndRemoveUntil(AppRoutes.auth, (_) => false);
+      return;
+    }
+
     // Phase A: Critical primary workspace data (circles, students, announcements)
     await Future.wait([
       HalaqahService.instance.fetchHalaqahs(),

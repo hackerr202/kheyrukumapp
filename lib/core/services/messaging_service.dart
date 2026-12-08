@@ -967,8 +967,8 @@ class MessagingService {
     }
 
     try {
-      await client.from('messages').upsert(
-        {
+      try {
+        await client.from('messages').insert({
           'id': msg.id,
           'conversation_id': conversationId,
           'sender_id': effectiveSenderId,
@@ -981,14 +981,26 @@ class MessagingService {
           'audio_duration': audioDurationSeconds,
           'created_at': createdAtIso,
           'is_read': false,
-        },
-        onConflict: 'id',
-      );
+        });
+      } on PostgrestException catch (pgErr) {
+        final code = pgErr.code?.trim();
+        final lowerMsg = pgErr.message.toLowerCase();
+        final isDuplicate = code == '23505' ||
+            lowerMsg.contains('duplicate key') ||
+            lowerMsg.contains('already exists');
+        if (!isDuplicate) rethrow;
+      }
 
-      await client.from('conversations').update({
-        'last_message': displayPreview,
-        'last_message_time': createdAtIso,
-      }).eq('id', conversationId);
+      try {
+        await client.from('conversations').update({
+          'last_message': displayPreview,
+          'last_message_time': createdAtIso,
+        }).eq('id', conversationId);
+      } catch (previewErr) {
+        debugPrint(
+          '[MessagingService] Non-fatal conversation preview update note: $previewErr',
+        );
+      }
 
       final savedMsg = await applyLocally(queueOffline: false);
 
@@ -1319,6 +1331,11 @@ class MessagingService {
     if (rpcConvo != null) {
       convo = rpcConvo;
     } else {
+      if (!AuthSessionService.instance.isAdmin) {
+        throw Exception(
+          'Unable to create conversation without create_direct_conversation RPC.',
+        );
+      }
       final fallbackConvo = Conversation(
         id: UuidV4.generate(),
         title: title,
@@ -1459,6 +1476,23 @@ class MessagingService {
     } catch (e) {
       debugPrint('[MessagingService] Failed to resolve admin contact: $e');
     }
+
+    final selfId = _uid;
+    for (final c in _conversations) {
+      if (!c.isGroup && c.groupType == 'direct_admin') {
+        for (var i = 0; i < c.participantIds.length; i++) {
+          final pid = c.participantIds[i];
+          if (_isValidUuid(pid) && pid != selfId) {
+            final fallbackName = _profileNamesById[pid] ??
+                (i < c.participantNames.length &&
+                        c.participantNames[i].trim().isNotEmpty
+                    ? c.participantNames[i].trim()
+                    : 'Center Director');
+            return (id: pid, name: fallbackName);
+          }
+        }
+      }
+    }
     return null;
   }
 
@@ -1503,11 +1537,28 @@ class MessagingService {
       if (teacher.isNotEmpty) {
         return teacher.first['id']?.toString();
       }
-      return null;
     } catch (e) {
       debugPrint('[MessagingService] Failed to resolve teacher ID: $e');
-      return null;
     }
+
+    final selfId = _uid;
+    for (final c in _conversations) {
+      if (!c.isGroup && c.groupType == 'direct_teacher') {
+        if (halaqahId != null &&
+            halaqahId.isNotEmpty &&
+            c.halaqahId != null &&
+            c.halaqahId!.isNotEmpty &&
+            c.halaqahId != halaqahId) {
+          continue;
+        }
+        for (final pid in c.participantIds) {
+          if (_isValidUuid(pid) && pid != selfId) {
+            return pid;
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /// Admin creates a new group conversation with parents (online required).

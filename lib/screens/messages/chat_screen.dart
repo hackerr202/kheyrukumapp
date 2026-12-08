@@ -230,17 +230,24 @@ class _ChatScreenState extends State<ChatScreen>
       Future.delayed(const Duration(milliseconds: 100), _scrollToBottom);
       return true;
     } catch (e) {
+      debugPrint('[ChatScreen] Send message failed: $e');
       if (contentOverride == null && _msgCtrl.text.isEmpty) {
         _msgCtrl.text = text;
       }
       if (showErrorSnackBar && mounted) {
+        final loc = AppLocalizations.of(context);
+        final msg = e is OfflineActionException
+            ? loc.translate('offlineActionRequiredMsg')
+            : loc.translate('unableToSendMessageMsg');
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              AppLocalizations.of(context).tr('failedSendMsg', {
-                'error': SupabaseService.cleanErrorMessage(e),
-              }),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 84),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
             ),
+            backgroundColor: AppColors.of(context).danger,
+            content: Text(msg),
           ),
         );
       }

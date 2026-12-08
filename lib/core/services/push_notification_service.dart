@@ -11,6 +11,7 @@ import 'package:timezone/data/latest_all.dart' as tz;
 import 'package:timezone/timezone.dart' as tz;
 import '../localization/locale_notifier.dart';
 import '../localization/notification_templates.dart';
+import 'connectivity_service.dart';
 import 'local_storage_service.dart';
 import 'notification_center_service.dart';
 import 'supabase_service.dart';
@@ -73,6 +74,7 @@ class PushNotificationService {
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _foregroundMsgSub;
   StreamSubscription<RemoteMessage>? _openedAppSub;
+  StreamSubscription<void>? _reconnectedSub;
 
   String? get deviceToken => _cachedDeviceToken;
   bool get isFirebaseReady => _firebaseReady;
@@ -299,9 +301,17 @@ class PushNotificationService {
       _isInitialized = true;
       final cachedRole =
           await LocalStorageService.instance.getString(_cachedRoleKey);
-      await scheduleMajorBackgroundNotifications(role: cachedRole);
+      unawaited(scheduleMajorBackgroundNotifications(role: cachedRole));
       await _initializeFirebaseMessaging();
-      await registerDeviceToken();
+      if (ConnectivityService.instance.isOnline) {
+        unawaited(registerDeviceToken());
+      }
+      _reconnectedSub ??= ConnectivityService.instance.onReconnected.listen((_) {
+        unawaited(() async {
+          await _syncFirebaseTokenAndTopicsWhenOnline();
+          await registerDeviceToken();
+        }());
+      });
     } catch (e) {
       debugPrint('[PushNotificationService] Initialization error: $e');
     }
@@ -390,25 +400,8 @@ class PushNotificationService {
         sound: true,
       );
 
-      try {
-        await messaging.subscribeToTopic('all_users');
-      } catch (e) {
-        debugPrint('[PushNotificationService] Topic subscribe note: $e');
-      }
-
-      try {
-        final fcmToken = await messaging.getToken();
-        if (fcmToken != null &&
-            fcmToken.isNotEmpty &&
-            !fcmToken.startsWith('dev_')) {
-          _cachedDeviceToken = fcmToken;
-          await LocalStorageService.instance
-              .saveString(_tokenStorageKey, fcmToken);
-          await LocalStorageService.instance
-              .saveString(_tokenProviderKey, 'fcm');
-        }
-      } catch (e) {
-        debugPrint('[PushNotificationService] FCM getToken error: $e');
+      if (ConnectivityService.instance.isOnline) {
+        unawaited(_syncFirebaseTokenAndTopicsWhenOnline());
       }
 
       await _tokenRefreshSub?.cancel();
@@ -533,6 +526,40 @@ class PushNotificationService {
       _firebaseReady = false;
       debugPrint(
           '[PushNotificationService] CRITICAL: Firebase initialization failed: $e\n$st');
+    }
+  }
+
+  Future<void> _syncFirebaseTokenAndTopicsWhenOnline() async {
+    if (kIsWeb || !_firebaseReady || !ConnectivityService.instance.isOnline) {
+      return;
+    }
+    try {
+      final messaging = FirebaseMessaging.instance;
+      try {
+        await messaging
+            .subscribeToTopic('all_users')
+            .timeout(const Duration(seconds: 6));
+      } catch (e) {
+        debugPrint('[PushNotificationService] Topic subscribe note: $e');
+      }
+
+      try {
+        final fcmToken =
+            await messaging.getToken().timeout(const Duration(seconds: 6));
+        if (fcmToken != null &&
+            fcmToken.isNotEmpty &&
+            !fcmToken.startsWith('dev_')) {
+          _cachedDeviceToken = fcmToken;
+          await LocalStorageService.instance
+              .saveString(_tokenStorageKey, fcmToken);
+          await LocalStorageService.instance
+              .saveString(_tokenProviderKey, 'fcm');
+        }
+      } catch (e) {
+        debugPrint('[PushNotificationService] FCM getToken error: $e');
+      }
+    } catch (e) {
+      debugPrint('[PushNotificationService] Online token sync note: $e');
     }
   }
 

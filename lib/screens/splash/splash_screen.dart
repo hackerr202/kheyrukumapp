@@ -29,14 +29,17 @@ class _SplashScreenState extends State<SplashScreen>
   late final Animation<double> _assetFadeAnim;
   late final Animation<double> _textFadeAnim;
   late final Animation<Offset> _textSlideAnim;
+  late final Future<String> _routeFuture;
 
   @override
   void initState() {
     super.initState();
 
+    _routeFuture = _resolveInitialRoute();
+
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 2800),
+      duration: const Duration(milliseconds: 550),
     );
 
     _crescentAnim = CurvedAnimation(
@@ -106,31 +109,39 @@ class _SplashScreenState extends State<SplashScreen>
     _controller.forward();
   }
 
+  Future<String> _resolveInitialRoute() async {
+    // Fast-path: user profile already restored from disk in main() or local cache.
+    if (AuthSessionService.instance.userId.isNotEmpty ||
+        await AuthSessionService.instance.loadCachedProfileForLastUser()) {
+      return AppRoutes.dashboard;
+    }
+
+    if (ConnectivityService.instance.isOnline) {
+      await SupabaseService.ensureInitialized().timeout(
+        const Duration(seconds: 2),
+        onTimeout: () => false,
+      );
+      if (SupabaseService.instance.isAuthenticated) {
+        final active = await AuthSessionService.instance
+            .syncFromSupabaseProfile()
+            .timeout(
+              const Duration(seconds: 3),
+              onTimeout: () => AuthSessionService.instance
+                  .loadCachedProfileForCurrentUser(),
+            );
+        if (active && SupabaseService.instance.isAuthenticated) {
+          return AppRoutes.dashboard;
+        }
+      }
+    }
+
+    return AppRoutes.auth;
+  }
+
   Future<void> _navigateNext() async {
     if (!mounted) return;
-    if (!SupabaseService.instance.isAuthenticated) {
-      Navigator.of(context).pushReplacementNamed(AppRoutes.auth);
-      return;
-    }
-
-    bool activeSession;
-    if (!ConnectivityService.instance.isOnline) {
-      activeSession =
-          await AuthSessionService.instance.loadCachedProfileForCurrentUser();
-    } else {
-      activeSession = await AuthSessionService.instance
-          .syncFromSupabaseProfile()
-          .timeout(
-            const Duration(seconds: 5),
-            onTimeout: () =>
-                AuthSessionService.instance.loadCachedProfileForCurrentUser(),
-          );
-    }
-
+    final targetRoute = await _routeFuture;
     if (!mounted) return;
-    final targetRoute = (activeSession && SupabaseService.instance.isAuthenticated)
-        ? AppRoutes.dashboard
-        : AppRoutes.auth;
     Navigator.of(context).pushReplacementNamed(targetRoute);
   }
 

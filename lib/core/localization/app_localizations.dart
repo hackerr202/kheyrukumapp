@@ -947,6 +947,7 @@ class AppLocalizations {
       'copiedShortAction': 'Copied',
       'juzSurahProgressCount': 'Surah {current}/{total}',
       'todayShortLabel': 'Today',
+      'unableToSendMessageMsg': 'Could not send message. Please try again.',
     },
 
     // =========================================================================
@@ -1868,6 +1869,7 @@ class AppLocalizations {
       'copiedShortAction': 'تم النسخ',
       'juzSurahProgressCount': 'سورة {current}/{total}',
       'todayShortLabel': 'اليوم',
+      'unableToSendMessageMsg': 'تعذر إرسال الرسالة. يرجى المحاولة مرة أخرى.',
     },
 
     // =========================================================================
@@ -2788,6 +2790,7 @@ class AppLocalizations {
       'copiedShortAction': 'ተቀድቷል',
       'juzSurahProgressCount': 'ሱራ {current}/{total}',
       'todayShortLabel': 'ዛሬ',
+      'unableToSendMessageMsg': 'መልዕክቱን መላክ አልተቻለም። እባክዎ እንደገና ይሞክሩ።',
     },
   };
 

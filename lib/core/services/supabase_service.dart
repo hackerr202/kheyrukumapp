@@ -21,6 +21,7 @@ class SupabaseService {
 
   static bool _isInitialized = false;
   static String? _initializationError;
+  static Future<void>? _initFuture;
 
   /// Check if Supabase is initialized, and attempt on-demand retry if needed
   static Future<bool> ensureInitialized() async {
@@ -29,10 +30,16 @@ class SupabaseService {
     return _isInitialized;
   }
 
-  /// Initialize Supabase
-  static Future<void> initialize() async {
+  /// Initialize Supabase (memoized so concurrent startup calls share one future).
+  static Future<void> initialize() {
+    if (_isInitialized) return Future.value();
+    return _initFuture ??= _doInitialize();
+  }
+
+  static Future<void> _doInitialize() async {
     if (supabaseUrl == 'YOUR_SUPABASE_URL') {
       debugPrint('[SupabaseService] Credentials not yet configured.');
+      _initFuture = null;
       return;
     }
 
@@ -47,13 +54,14 @@ class SupabaseService {
     } catch (e) {
       _initializationError = e.toString();
       debugPrint('[SupabaseService] Initialization error: $e');
-      // If already initialized (e.g. hot reload or re-init), mark as initialized
       try {
         if (Supabase.instance.client != null) {
           _isInitialized = true;
           _initializationError = null;
+          return;
         }
       } catch (_) {}
+      _initFuture = null;
     }
   }
 
@@ -71,7 +79,8 @@ class SupabaseService {
           .from('profiles')
           .select('id, role, full_name, email, phone, avatar_url, is_suspended, halaqah_id, halaqah_name')
           .eq('id', currentUser!.id)
-          .maybeSingle();
+          .maybeSingle()
+          .timeout(const Duration(seconds: 4));
       return res;
     } catch (e) {
       debugPrint('[SupabaseService] Failed to load profile: $e');
