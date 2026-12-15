@@ -217,6 +217,7 @@ class StudentService {
         status: p['status']?.toString() ?? 'present',
         teacherRemarks: p['remarks']?.toString(),
         markedBy: p['_marked_by']?.toString(),
+        recordedAt: JsonParsers.asDateTime(p['recorded_at'], mut.createdAt.toLocal()),
         createdAt: mut.createdAt.toLocal(),
       );
       final list = _attendanceMap.putIfAbsent(studentId, () => []);
@@ -558,7 +559,7 @@ class StudentService {
     try {
       final res = await client
           .from('student_attendance')
-          .select('*, students(full_name, halaqah_id)')
+          .select('*, students(full_name, halaqah_id), profiles:teacher_id(full_name)')
           .order('session_date', ascending: false)
           .limit(1000);
       if (res is List) {
@@ -566,9 +567,15 @@ class StudentService {
         for (final item in res) {
           final map = Map<String, dynamic>.from(item as Map);
           final studentObj = JsonParsers.asMap(map['students']);
+          final teacherObj = JsonParsers.asMap(map['profiles']);
           if (studentObj != null) {
             map['student_name'] = studentObj['full_name'];
             map['halaqah_id'] = studentObj['halaqah_id'];
+          }
+          if (teacherObj != null &&
+              (map['marked_by'] == null ||
+                  map['marked_by'].toString().trim().isEmpty)) {
+            map['marked_by'] = teacherObj['full_name'];
           }
           final rec = AttendanceRecord.fromJson(map);
           _attendanceMap.putIfAbsent(rec.studentId, () => []).add(rec);
@@ -1235,6 +1242,7 @@ class StudentService {
           );
 
     final date = sessionDate ?? DateTime.now();
+    final markedAt = DateTime.now();
     final dateStr = date.toIso8601String().substring(0, 10);
 
     final defaultRemark = remarks?.trim().isNotEmpty == true
@@ -1264,6 +1272,7 @@ class StudentService {
       'session_date': dateStr,
       'status': status,
       'remarks': defaultRemark,
+      'recorded_at': markedAt.toUtc().toIso8601String(),
     };
     if (_isValidUuid(teacherId)) {
       payload['teacher_id'] = teacherId;
@@ -1271,6 +1280,7 @@ class StudentService {
 
     Future<AttendanceRecord> applyLocally({
       required String resolvedId,
+      required DateTime recordedAt,
       required DateTime createdAt,
       required bool queueOffline,
     }) async {
@@ -1283,6 +1293,7 @@ class StudentService {
         status: status,
         teacherRemarks: defaultRemark,
         markedBy: resolvedMarkedBy,
+        recordedAt: recordedAt,
         createdAt: createdAt,
       );
 
@@ -1323,21 +1334,47 @@ class StudentService {
     if (!ConnectivityService.instance.isOnline || client == null) {
       return await applyLocally(
         resolvedId: localId,
-        createdAt: DateTime.now(),
+        recordedAt: markedAt,
+        createdAt: markedAt,
         queueOffline: true,
       );
     }
 
     try {
-      final upserted = await client
-          .from('student_attendance')
-          .upsert(payload, onConflict: 'student_id,session_date')
-          .select('id, created_at')
-          .single();
+      Map<String, dynamic> upserted;
+      try {
+        upserted = await client
+            .from('student_attendance')
+            .upsert(payload, onConflict: 'student_id,session_date')
+            .select('id, created_at, recorded_at')
+            .single();
+      } catch (e) {
+        final msg = e.toString().toLowerCase();
+        if (msg.contains('recorded_at') &&
+            (msg.contains('42703') ||
+                msg.contains('pgrst204') ||
+                msg.contains('column'))) {
+          final fallbackPayload = Map<String, dynamic>.from(payload)
+            ..remove('recorded_at');
+          upserted = await client
+              .from('student_attendance')
+              .upsert(fallbackPayload, onConflict: 'student_id,session_date')
+              .select('id, created_at')
+              .single();
+        } else {
+          rethrow;
+        }
+      }
+
+      final resolvedCreated = JsonParsers.asDateTime(upserted['created_at']);
+      final resolvedRecorded = upserted['recorded_at'] != null
+          ? JsonParsers.asDateTime(upserted['recorded_at'], markedAt)
+          : markedAt;
 
       final record = await applyLocally(
         resolvedId: upserted['id']?.toString() ?? localId,
-        createdAt: JsonParsers.asDateTime(upserted['created_at']),
+        recordedAt: resolvedRecorded,
+        createdAt: resolvedCreated,
         queueOffline: false,
       );
 
@@ -1346,17 +1383,18 @@ class StudentService {
           userIds: [student.parentId!],
           title: 'Daily Attendance Update',
           body:
-              '${student.fullName} was marked ${status.toUpperCase()} ($dateStr).',
+              '${student.fullName} was marked ${status.toUpperCase()} ($dateStr • ${record.formattedTime}).',
           type: 'attendance',
           data: {
             'student_id': student.id,
             'status': status,
             'date': dateStr,
+            'recorded_at': resolvedRecorded.toUtc().toIso8601String(),
             'template_key': 'attendance_marked',
             'params': {
               'student_name': student.fullName,
               'status': status,
-              'date': dateStr,
+              'date': '$dateStr ${record.formattedTime}',
             },
           },
         );
@@ -1367,7 +1405,8 @@ class StudentService {
         ConnectivityService.instance.reportNetworkFailure();
         return await applyLocally(
           resolvedId: localId,
-          createdAt: DateTime.now(),
+          recordedAt: markedAt,
+          createdAt: markedAt,
           queueOffline: true,
         );
       }

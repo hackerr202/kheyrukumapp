@@ -670,9 +670,10 @@ class _StudentFullReportScreenState extends State<StudentFullReportScreen> {
                                                       showDot: true,
                                                     ),
                                                     Text(
-                                                      '$dateStr • ${EthiopianDateHelper.format(att.date, loc)}',
+                                                      '$dateStr • ${att.formattedTime}\n${EthiopianDateHelper.format(att.date, loc)}',
+                                                      textAlign: TextAlign.end,
                                                       style: TextStyle(
-                                                        fontSize: 11.5,
+                                                        fontSize: 11,
                                                         fontWeight:
                                                             FontWeight.w600,
                                                         color: p.inkSecondary,

@@ -9,6 +9,7 @@ class AttendanceRecord {
   final String status; // 'present', 'absent', 'late', 'excused'
   final String? teacherRemarks;
   final String? markedBy;
+  final DateTime recordedAt;
   final DateTime createdAt;
 
   const AttendanceRecord({
@@ -20,11 +21,16 @@ class AttendanceRecord {
     required this.status,
     this.teacherRemarks,
     this.markedBy,
+    DateTime? recordedAt,
     required this.createdAt,
-  });
+  }) : recordedAt = recordedAt ?? createdAt;
 
   factory AttendanceRecord.fromJson(Map<String, dynamic> json) {
     final rawDate = json['session_date'] ?? json['date'];
+    final created = JsonParsers.asDateTime(json['created_at']);
+    final recorded = json['recorded_at'] != null
+        ? JsonParsers.asDateTime(json['recorded_at'], created)
+        : created;
     return AttendanceRecord(
       id: JsonParsers.asString(json['id']),
       studentId: JsonParsers.asString(json['student_id']),
@@ -36,7 +42,8 @@ class AttendanceRecord {
         json['remarks'] ?? json['teacher_remarks'],
       ),
       markedBy: JsonParsers.asNullableString(json['marked_by']),
-      createdAt: JsonParsers.asDateTime(json['created_at']),
+      recordedAt: recorded,
+      createdAt: created,
     );
   }
 
@@ -50,8 +57,19 @@ class AttendanceRecord {
       'status': status,
       'teacher_remarks': teacherRemarks,
       'marked_by': markedBy,
+      'recorded_at': recordedAt.toUtc().toIso8601String(),
       'created_at': createdAt.toUtc().toIso8601String(),
     };
+  }
+
+  /// Formatted local clock time when attendance was logged (e.g. `8:15 AM`).
+  String get formattedTime {
+    final local = recordedAt.toLocal();
+    final h24 = local.hour;
+    final h12 = h24 == 0 ? 12 : (h24 > 12 ? h24 - 12 : h24);
+    final m = local.minute.toString().padLeft(2, '0');
+    final suffix = h24 >= 12 ? 'PM' : 'AM';
+    return '$h12:$m $suffix';
   }
 
   bool get isPresent => status.toLowerCase() == 'present';

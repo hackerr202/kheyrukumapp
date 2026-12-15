@@ -191,30 +191,48 @@ class AbsenceService {
               final status = newRow['status']?.toString() ?? '';
               final studentName =
                   newRow['student_name']?.toString() ?? 'Student';
+              final parentName =
+                  newRow['parent_name']?.toString() ?? 'Parent';
               final parentId = newRow['parent_id']?.toString() ?? '';
               final halaqahName = newRow['halaqah_name']?.toString() ?? '';
               final halaqahId = newRow['halaqah_id']?.toString() ?? '';
 
-              if (payload.eventType == PostgresChangeEvent.insert &&
-                  AuthSessionService.instance.isTeacher) {
-                final teacherClasses = AuthSessionService.instance.assignedHalaqahs;
-                final isMyClass = (halaqahId.isNotEmpty &&
-                        (halaqahId == AuthSessionService.instance.assignedHalaqahId ||
-                            teacherClasses.any((c) => c['id'] == halaqahId))) ||
-                    (halaqahName.isNotEmpty &&
-                        (halaqahName.toLowerCase() ==
-                                AuthSessionService.instance.assignedHalaqahName
-                                    .toLowerCase() ||
-                            teacherClasses.any((c) =>
-                                (c['name'] ?? '').toLowerCase() ==
-                                halaqahName.toLowerCase())));
-                if (isMyClass) {
+              if (payload.eventType == PostgresChangeEvent.insert) {
+                final classTag =
+                    halaqahName.isNotEmpty ? ' ($halaqahName)' : '';
+                if (AuthSessionService.instance.isAdmin) {
                   PushNotificationService.instance.showNotification(
                     title: 'Absence Excuse Request',
-                    body: 'Parent submitted an excuse for $studentName.',
+                    body:
+                        '$parentName submitted an excuse for $studentName$classTag.',
                     payload: 'absence_request',
                     type: 'absence_request',
                   );
+                } else if (AuthSessionService.instance.isTeacher) {
+                  final teacherClasses =
+                      AuthSessionService.instance.assignedHalaqahs;
+                  final isMyClass = (halaqahId.isNotEmpty &&
+                          (halaqahId ==
+                                  AuthSessionService
+                                      .instance.assignedHalaqahId ||
+                              teacherClasses.any((c) => c['id'] == halaqahId))) ||
+                      (halaqahName.isNotEmpty &&
+                          (halaqahName.toLowerCase() ==
+                                  AuthSessionService
+                                      .instance.assignedHalaqahName
+                                      .toLowerCase() ||
+                              teacherClasses.any((c) =>
+                                  (c['name'] ?? '').toLowerCase() ==
+                                  halaqahName.toLowerCase())));
+                  if (isMyClass) {
+                    PushNotificationService.instance.showNotification(
+                      title: 'Absence Excuse Request',
+                      body:
+                          '$parentName submitted an excuse for $studentName$classTag.',
+                      payload: 'absence_request',
+                      type: 'absence_request',
+                    );
+                  }
                 }
               } else if (payload.eventType == PostgresChangeEvent.update &&
                   AuthSessionService.instance.isParent &&
@@ -367,32 +385,98 @@ class AbsenceService {
         queueOffline: false,
       );
 
-      final halaqahMatches = HalaqahService.instance.halaqahs.where((h) =>
-          (request.halaqahId.isNotEmpty && h.id == request.halaqahId) ||
-          h.name.toLowerCase() == request.halaqahName.toLowerCase());
-      final teacherIds = halaqahMatches
-          .map((h) => h.teacherId)
-          .whereType<String>()
-          .where((id) => _isValidUuid(id))
-          .toList();
-      if (teacherIds.isNotEmpty) {
-        PushNotificationService.instance.dispatchPushToUsers(
-          userIds: teacherIds,
-          title: 'Absence Excuse Request',
-          body:
-              '${request.parentName} submitted an excuse for ${request.studentName}.',
-          type: 'absence_request',
-          data: {
-            'student_id': studentId,
-            'request_id': finalId,
-            'template_key': 'absence_submitted',
-            'params': {
-              'parent_name': request.parentName,
-              'student_name': request.studentName,
-            },
-          },
-        );
-      }
+      unawaited(() async {
+        try {
+          final recipientIds = <String>{};
+
+          // 1. Assigned class teacher(s)
+          final halaqahMatches = HalaqahService.instance.halaqahs.where((h) =>
+              (request.halaqahId.isNotEmpty && h.id == request.halaqahId) ||
+              h.name.toLowerCase() == request.halaqahName.toLowerCase());
+          for (final h in halaqahMatches) {
+            final tid = h.teacherId;
+            if (tid != null && _isValidUuid(tid)) {
+              recipientIds.add(tid);
+            }
+          }
+          if (recipientIds.isEmpty && _isValidUuid(request.halaqahId)) {
+            try {
+              final hRow = await client
+                  .from('halaqahs')
+                  .select('teacher_id')
+                  .eq('id', request.halaqahId)
+                  .maybeSingle();
+              final tid = hRow?['teacher_id']?.toString() ?? '';
+              if (_isValidUuid(tid)) recipientIds.add(tid);
+            } catch (_) {}
+          }
+
+          // 2. All active Admins & Superadmins
+          try {
+            final adminRows = await client
+                .from('profiles')
+                .select('id')
+                .inFilter('role', ['admin', 'superadmin'])
+                .or('is_suspended.is.null,is_suspended.eq.false');
+            for (final row in adminRows) {
+              final aid = row['id']?.toString() ?? '';
+              if (_isValidUuid(aid)) recipientIds.add(aid);
+            }
+          } catch (_) {}
+
+          // 3. Fallback via SECURITY DEFINER contacts RPC for parent sessions
+          try {
+            final contacts = await client.rpc('get_messageable_contacts');
+            if (contacts is List) {
+              for (final raw in contacts) {
+                if (raw is! Map) continue;
+                final cid = raw['id']?.toString() ?? '';
+                final role = (raw['role']?.toString() ?? '').toLowerCase();
+                final cHalaqahId = raw['halaqah_id']?.toString() ?? '';
+                final cHalaqahName =
+                    (raw['halaqah_name']?.toString() ?? '').toLowerCase();
+                if (!_isValidUuid(cid)) continue;
+                if (role == 'admin' || role == 'superadmin') {
+                  recipientIds.add(cid);
+                } else if (role == 'teacher' &&
+                    ((request.halaqahId.isNotEmpty &&
+                            cHalaqahId == request.halaqahId) ||
+                        (request.halaqahName.isNotEmpty &&
+                            cHalaqahName ==
+                                request.halaqahName.toLowerCase()))) {
+                  recipientIds.add(cid);
+                }
+              }
+            }
+          } catch (_) {}
+
+          final selfId = AuthSessionService.instance.userId;
+          recipientIds.remove(selfId);
+
+          if (recipientIds.isNotEmpty) {
+            await PushNotificationService.instance.dispatchPushToUsers(
+              userIds: recipientIds.toList(),
+              title: 'Absence Excuse Request',
+              body:
+                  '${request.parentName} submitted an excuse for ${request.studentName}.',
+              type: 'absence_request',
+              data: {
+                'student_id': studentId,
+                'request_id': finalId,
+                if (request.halaqahId.isNotEmpty)
+                  'halaqah_id': request.halaqahId,
+                'template_key': 'absence_submitted',
+                'params': {
+                  'parent_name': request.parentName,
+                  'student_name': request.studentName,
+                },
+              },
+            );
+          }
+        } catch (e) {
+          debugPrint('[AbsenceService] Excuse notification dispatch note: $e');
+        }
+      }());
       return request;
     } catch (e) {
       if (ConnectivityService.isNetworkError(e)) {

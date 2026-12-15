@@ -464,165 +464,11 @@ class _StudentsTabState extends State<StudentsTab> {
                   ),
                   const SizedBox(height: 10),
                   ...pendingRequests.map(
-                    (req) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: ProCard(
-                        accentStripeColor: p.excused,
-                        borderColor: p.excused.withOpacity(0.35),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  req.studentName,
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 14.5,
-                                    color: p.ink,
-                                  ),
-                                ),
-                                ProStatusPill(
-                                  label: req.date
-                                      .toIso8601String()
-                                      .substring(0, 10),
-                                  color: p.excused,
-                                  icon: Icons.event_rounded,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              loc.tr('reasonLabelValue', {
-                                'reason': loc.localizedAbsenceReason(req.reason),
-                              }),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: p.excused,
-                              ),
-                            ),
-                            if (req.notes.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                '"${req.notes}"',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontStyle: FontStyle.italic,
-                                  color: p.inkSecondary,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ElevatedButton.icon(
-                                    onPressed: () async {
-                                      try {
-                                        await AbsenceService.instance
-                                            .approveRequest(
-                                          req.id,
-                                          reviewedBy: AuthSessionService
-                                              .instance.userName,
-                                        );
-                                        if (!mounted) return;
-                                        setState(() {});
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                loc.tr(
-                                                    'absenceExcuseApprovedMsg',
-                                                    {'name': req.studentName}),
-                                              ),
-                                              backgroundColor: p.excused,
-                                            ),
-                                          );
-                                        }
-                                      } catch (e) {
-                                        if (!mounted) return;
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                loc.tr(
-                                                    'failedApproveRequestMsg', {
-                                                  'error': SupabaseService
-                                                      .cleanErrorMessage(e),
-                                                }),
-                                              ),
-                                              backgroundColor: p.danger,
-                                            ),
-                                          );
-                                        }
-                                      }
-                                    },
-                                    icon: const Icon(Icons.check_rounded,
-                                        size: 15),
-                                    label: Text(loc.approveAndExcuse,
-                                        style: const TextStyle(fontSize: 12)),
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: p.excused,
-                                      foregroundColor: Colors.white,
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 10),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: OutlinedButton.icon(
-                                    onPressed: () async {
-                                      try {
-                                        await AbsenceService.instance
-                                            .declineRequest(
-                                          req.id,
-                                          reviewedBy: AuthSessionService
-                                              .instance.userName,
-                                        );
-                                        if (!mounted) return;
-                                        setState(() {});
-                                      } catch (e) {
-                                        if (!mounted) return;
-                                        if (context.mounted) {
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            SnackBar(
-                                              content: Text(
-                                                loc.tr(
-                                                    'failedDeclineRequestMsg', {
-                                                  'error': SupabaseService
-                                                      .cleanErrorMessage(e),
-                                                }),
-                                              ),
-                                              backgroundColor: p.danger,
-                                            ),
-                                          );
-                                        }
-                                      }
-                                    },
-                                    icon: Icon(Icons.close_rounded,
-                                        size: 15, color: p.danger),
-                                    label: Text(loc.decline,
-                                        style: TextStyle(
-                                            fontSize: 12, color: p.danger)),
-                                    style: OutlinedButton.styleFrom(
-                                      side: BorderSide(
-                                          color: p.danger.withOpacity(0.5)),
-                                      padding: const EdgeInsets.symmetric(
-                                          vertical: 10),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
+                    (req) => _buildPendingAbsenceExcuseCard(
+                      context: context,
+                      req: req,
+                      p: p,
+                      loc: loc,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -654,6 +500,168 @@ class _StudentsTabState extends State<StudentsTab> {
           },
         );
       },
+    );
+  }
+
+  Widget _buildPendingAbsenceExcuseCard({
+    required BuildContext context,
+    required AbsenceRequest req,
+    required AppPalette p,
+    required AppLocalizations loc,
+    bool showClassInTitle = false,
+  }) {
+    final titleText = showClassInTitle && req.halaqahName.trim().isNotEmpty
+        ? '${req.studentName} • ${req.halaqahName}'
+        : req.studentName;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: ProCard(
+        accentStripeColor: p.excused,
+        borderColor: p.excused.withOpacity(0.35),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: Text(
+                    titleText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                      color: p.ink,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ProStatusPill(
+                  label: req.date.toIso8601String().substring(0, 10),
+                  color: p.excused,
+                  icon: Icons.event_rounded,
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              loc.tr('reasonLabelValue', {
+                'reason': loc.localizedAbsenceReason(req.reason),
+              }),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: p.excused,
+              ),
+            ),
+            if (req.notes.isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '"${req.notes}"',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: p.inkSecondary,
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: ElevatedButton.icon(
+                    onPressed: () async {
+                      try {
+                        await AbsenceService.instance.approveRequest(
+                          req.id,
+                          reviewedBy: AuthSessionService.instance.userName,
+                        );
+                        if (!mounted) return;
+                        setState(() {});
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                loc.tr('absenceExcuseApprovedMsg', {
+                                  'name': req.studentName,
+                                }),
+                              ),
+                              backgroundColor: p.excused,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (!mounted) return;
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                loc.tr('failedApproveRequestMsg', {
+                                  'error': SupabaseService.cleanErrorMessage(e),
+                                }),
+                              ),
+                              backgroundColor: p.danger,
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    icon: const Icon(Icons.check_rounded, size: 15),
+                    label: Text(
+                      loc.approveAndExcuse,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: p.excused,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        await AbsenceService.instance.declineRequest(
+                          req.id,
+                          reviewedBy: AuthSessionService.instance.userName,
+                        );
+                        if (!mounted) return;
+                        setState(() {});
+                      } catch (e) {
+                        if (!mounted) return;
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                loc.tr('failedDeclineRequestMsg', {
+                                  'error': SupabaseService.cleanErrorMessage(e),
+                                }),
+                              ),
+                              backgroundColor: p.danger,
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    icon: Icon(Icons.close_rounded, size: 15, color: p.danger),
+                    label: Text(
+                      loc.decline,
+                      style: TextStyle(fontSize: 12, color: p.danger),
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: p.danger.withOpacity(0.5)),
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -787,6 +795,21 @@ class _StudentsTabState extends State<StudentsTab> {
                     color: p.inkSecondary,
                   ),
                 ),
+                if (todayAtt != null) ...[
+                  const SizedBox(width: 8),
+                  Icon(Icons.access_time_rounded,
+                      size: 12, color: p.primary),
+                  const SizedBox(width: 3),
+                  Text(
+                    todayAtt.formattedTime,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: p.primary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
                 if (todayAtt != null)
                   ValueListenableBuilder<List<OfflineMutation>>(
                     valueListenable:
@@ -1934,6 +1957,46 @@ class _StudentsTabState extends State<StudentsTab> {
             const SizedBox(height: 16),
           ],
 
+          // Pending Absence Excuses across Classes (Admin/Superadmin visibility)
+          StreamBuilder<List<AbsenceRequest>>(
+            stream: AbsenceService.instance.requestsStream,
+            initialData: AbsenceService.instance.allRequests,
+            builder: (context, _) {
+              final pendingAll = AbsenceService.instance.allRequests
+                  .where((r) =>
+                      r.isPending &&
+                      (_selectedHalaqahFilter == 'All' ||
+                          r.halaqahName
+                              .toLowerCase()
+                              .contains(_selectedHalaqahFilter.toLowerCase())))
+                  .toList();
+              if (pendingAll.isEmpty) return const SizedBox.shrink();
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ProSectionHeader(
+                    title: loc.tr('pendingAbsenceExcusesTitle', {
+                      'count': '${pendingAll.length}',
+                    }),
+                    subtitle: loc.translate('submittedByParentsSubtitle'),
+                  ),
+                  const SizedBox(height: 10),
+                  ...pendingAll.map(
+                    (req) => _buildPendingAbsenceExcuseCard(
+                      context: context,
+                      req: req,
+                      p: p,
+                      loc: loc,
+                      showClassInTitle: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+              );
+            },
+          ),
+
           if (allStudents.isEmpty)
             ProEmptyState(
               icon: Icons.school_outlined,
@@ -2038,8 +2101,8 @@ class _StudentsTabState extends State<StudentsTab> {
     final todayAtt = StudentService.instance.getTodayAttendanceForStudent(student.id);
     final attStatus = todayAtt?.status;
     final attColor = attStatus != null ? _statusColor(attStatus, p) : p.primary;
-    final attLabel = attStatus != null
-        ? loc.localizedAttendanceStatus(attStatus)
+    final attLabel = todayAtt != null
+        ? '${loc.localizedAttendanceStatus(todayAtt.status)} • ${todayAtt.formattedTime}'
         : loc.translate('attendanceShortTab');
 
     return Padding(
@@ -2603,7 +2666,7 @@ class _StudentsTabState extends State<StudentsTab> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    att.date.toIso8601String().substring(0, 10),
+                    '${att.date.toIso8601String().substring(0, 10)} • ${att.formattedTime}',
                     style: TextStyle(color: p.inkMuted, fontSize: 11),
                   ),
                 ],
@@ -2859,7 +2922,7 @@ class _StudentsTabState extends State<StudentsTab> {
                       _buildReportLine(
                         p,
                         loc.translate('todaysAttendanceLabel'),
-                        '${todayAtt != null ? loc.localizedAttendanceStatus(todayAtt.status) : loc.translate('notMarkedYetLabel')} ($presentDays/${allAtt.length})',
+                        '${todayAtt != null ? '${loc.localizedAttendanceStatus(todayAtt.status)} • ${todayAtt.formattedTime}' : loc.translate('notMarkedYetLabel')} ($presentDays/${allAtt.length})',
                       ),
                       const SizedBox(height: 8),
                       _buildReportLine(
