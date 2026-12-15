@@ -4,6 +4,7 @@ import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/absence_request.dart';
 import '../../../core/models/attendance.dart';
 import '../../../core/models/halaqah.dart';
+import '../../../core/models/hifz_record.dart';
 import '../../../core/models/payment.dart';
 import '../../../core/models/student.dart';
 import '../../../core/models/weekly_report.dart';
@@ -18,9 +19,11 @@ import '../../../core/services/supabase_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/surah_names.dart';
 import '../../../widgets/add_student_dialog.dart';
+import '../../../widgets/log_hifz_dialog.dart';
 import '../../../widgets/pro_shimmer.dart';
 import '../../../widgets/pro_ui_kit.dart';
 import '../../messages/chat_screen.dart';
+import '../../students/student_full_report_screen.dart';
 
 /// Students Tab with 3 role-specific interfaces:
 /// 1. Admin: Center roster across circles, Halaqah filters, enrollment with parent linking, removal.
@@ -55,43 +58,63 @@ class _StudentsTabState extends State<StudentsTab> {
     return ValueListenableBuilder<String>(
       valueListenable: AuthSessionService.instance.roleNotifier,
       builder: (context, currentRole, _) {
-        return StreamBuilder<List<Student>>(
-          stream: StudentService.instance.studentsStream,
-          initialData: StudentService.instance.allStudents,
-          builder: (context, snapshot) {
-            final students = snapshot.data ?? [];
-            if (snapshot.connectionState == ConnectionState.waiting &&
-                students.isEmpty) {
-              return const ProCardListSkeleton();
-            }
+        return StreamBuilder<Map<String, List<HifzRecord>>>(
+          stream: StudentService.instance.hifzStream,
+          builder: (context, _) {
+            return StreamBuilder<List<Student>>(
+              stream: StudentService.instance.studentsStream,
+              initialData: StudentService.instance.allStudents,
+              builder: (context, snapshot) {
+                final students = snapshot.data ?? [];
+                if (snapshot.connectionState == ConnectionState.waiting &&
+                    students.isEmpty) {
+                  return const ProCardListSkeleton();
+                }
 
-            if (currentRole == 'teacher') {
-              return _buildTeacherView(context, p);
-            } else if (currentRole == 'parent') {
-              final children = StudentService.instance.getStudentsForParent(
-                AuthSessionService.instance.userId,
-                parentEmail: AuthSessionService.instance.userEmail,
-              );
-              return _buildParentView(context, children, p);
-            } else if (currentRole == 'admin' || currentRole == 'superadmin') {
-              return _buildAdminView(context, students, p);
-            }
+                if (currentRole == 'teacher') {
+                  return _buildTeacherView(context, p);
+                } else if (currentRole == 'parent') {
+                  final children = StudentService.instance.getStudentsForParent(
+                    AuthSessionService.instance.userId,
+                    parentEmail: AuthSessionService.instance.userEmail,
+                  );
+                  return _buildParentView(context, children, p);
+                } else if (currentRole == 'admin' ||
+                    currentRole == 'superadmin') {
+                  return _buildAdminView(context, students, p);
+                }
 
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: ProEmptyState(
-                  icon: Icons.lock_outline_rounded,
-                  title: AppLocalizations.of(context).accessRestrictedTitle,
-                  message: AppLocalizations.of(context)
-                      .sessionPermissionsUnverified,
-                ),
-              ),
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: ProEmptyState(
+                      icon: Icons.lock_outline_rounded,
+                      title: AppLocalizations.of(context).accessRestrictedTitle,
+                      message: AppLocalizations.of(context)
+                          .sessionPermissionsUnverified,
+                    ),
+                  ),
+                );
+              },
             );
           },
         );
       },
     );
+  }
+
+  Future<void> _openFullStudentReport(
+      BuildContext context, Student student) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => StudentFullReportScreen(
+          studentId: student.id,
+          onMarkAttendance: (s) => _showMarkAttendanceDialog(context, s),
+          onWeeklyReport: (s) => _showWeeklyReportDialog(context, s),
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   // ===========================================================================
@@ -876,11 +899,11 @@ class _StudentsTabState extends State<StudentsTab> {
               children: [
                 Expanded(
                   child: _buildCompactCardAction(
-                    icon: Icons.chat_bubble_outline_rounded,
+                    icon: Icons.auto_stories_rounded,
                     label: AppLocalizations.of(context)
-                        .translate('messageParentAction'),
+                        .translate('logHifzAction'),
                     color: p.gold,
-                    onTap: () => _openTeacherParentChat(context, student),
+                    onTap: () => LogHifzDialog.show(context, student: student),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -892,9 +915,23 @@ class _StudentsTabState extends State<StudentsTab> {
                     onTap: () => _showWeeklyReportDialog(context, student),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 IconButton(
-                  onPressed: () => _showStudentHistoryDialog(context, student),
+                  onPressed: () => _openTeacherParentChat(context, student),
+                  icon: Icon(Icons.chat_bubble_outline_rounded,
+                      size: 19, color: p.gold),
+                  style: IconButton.styleFrom(
+                    backgroundColor: p.surfaceSubtle,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  tooltip: AppLocalizations.of(context)
+                      .translate('messageParentTooltip'),
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  onPressed: () => _openFullStudentReport(context, student),
                   icon: Icon(Icons.history_rounded,
                       size: 20, color: p.inkSecondary),
                   style: IconButton.styleFrom(
@@ -904,7 +941,7 @@ class _StudentsTabState extends State<StudentsTab> {
                     ),
                   ),
                   tooltip: AppLocalizations.of(context)
-                      .translate('attendanceHistoryTitle'),
+                      .translate('viewFullReportAction'),
                 ),
               ],
             ),
@@ -1626,11 +1663,15 @@ class _StudentsTabState extends State<StudentsTab> {
         .join(' ');
   }
 
-  bool _hasLoggedRecitation(Student student, List<WeeklyReport> reports) {
-    if (reports.isNotEmpty) return true;
+  bool _hasLoggedRecitation(
+    Student student,
+    List<WeeklyReport> reports, [
+    List<HifzRecord> hifzLogs = const [],
+  ]) {
+    if (hifzLogs.isNotEmpty || reports.isNotEmpty) return true;
     if (student.currentSurah <= 0) return false;
     if (student.currentJuz == 30 &&
-        student.currentSurah == 1 &&
+        (student.currentSurah == 1 || student.currentSurah == 78) &&
         student.currentAyah == 1) {
       return false;
     }
@@ -1978,6 +2019,10 @@ class _StudentsTabState extends State<StudentsTab> {
       if (student.age > 0)
         loc.tr('ageYearsShort', {'age': '${student.age}'}),
       if (genderLabel != null) genderLabel,
+      if (student.locationSummary.isNotEmpty) student.locationSummary,
+      if (student.educationStatus != null &&
+          student.educationStatus!.trim().isNotEmpty)
+        student.educationStatus!.trim(),
     ];
     final metaLine = metaParts.join(' • ');
 
@@ -1986,8 +2031,9 @@ class _StudentsTabState extends State<StudentsTab> {
         : student.parentName;
 
     final reports = StudentService.instance.getWeeklyReportsForStudent(student.id);
+    final hifzLogs = StudentService.instance.getHifzLogsForStudent(student.id);
     final latestReport = reports.isNotEmpty ? reports.first : null;
-    final hasRecitation = _hasLoggedRecitation(student, reports);
+    final hasRecitation = _hasLoggedRecitation(student, reports, hifzLogs);
 
     final todayAtt = StudentService.instance.getTodayAttendanceForStudent(student.id);
     final attStatus = todayAtt?.status;
@@ -2059,7 +2105,9 @@ class _StudentsTabState extends State<StudentsTab> {
                   ),
                   color: p.surface,
                   onSelected: (val) async {
-                    if (val == 'edit') {
+                    if (val == 'report') {
+                      await _openFullStudentReport(context, student);
+                    } else if (val == 'edit') {
                       await AddStudentDialog.show(
                         context,
                         existingStudent: student,
@@ -2134,6 +2182,24 @@ class _StudentsTabState extends State<StudentsTab> {
                     }
                   },
                   itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'report',
+                      child: Row(
+                        children: [
+                          Icon(Icons.assessment_outlined,
+                              size: 18, color: p.primary),
+                          const SizedBox(width: 8),
+                          Text(
+                            loc.translate('viewFullReportAction'),
+                            style: TextStyle(
+                              color: p.ink,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                     PopupMenuItem(
                       value: 'edit',
                       child: Row(
@@ -2298,7 +2364,7 @@ class _StudentsTabState extends State<StudentsTab> {
                   child: InkWell(
                     onTap: () {
                       HapticFeedback.selectionClick();
-                      _showWeeklyReportDialog(context, student);
+                      LogHifzDialog.show(context, student: student);
                     },
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
@@ -2676,11 +2742,14 @@ class _StudentsTabState extends State<StudentsTab> {
     final genderLabel = loc.localizedGender(student.gender);
     final todayAtt =
         StudentService.instance.getTodayAttendanceForStudent(student.id);
+    final allAtt = StudentService.instance.getAttendanceForStudent(student.id);
+    final hifzLogs = StudentService.instance.getHifzLogsForStudent(student.id);
     final reports =
         StudentService.instance.getWeeklyReportsForStudent(student.id);
     final latestReport = reports.isNotEmpty ? reports.first : null;
-    final hasRecitation = _hasLoggedRecitation(student, reports);
+    final hasRecitation = _hasLoggedRecitation(student, reports, hifzLogs);
     final latestPay = studentPayments.isNotEmpty ? studentPayments.first : null;
+    final presentDays = allAtt.where((a) => a.isPresent || a.isLate).length;
 
     showModalBottomSheet<void>(
       context: context,
@@ -2769,28 +2838,44 @@ class _StudentsTabState extends State<StudentsTab> {
                             ? '${student.parentName} • ${student.parentPhone}'
                             : student.parentName,
                       ),
+                      if (student.locationSummary.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _buildReportLine(
+                          p,
+                          loc.translate('studentCityLabel'),
+                          student.locationSummary,
+                        ),
+                      ],
+                      if (student.educationStatus != null &&
+                          student.educationStatus!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        _buildReportLine(
+                          p,
+                          loc.translate('educationStatusLabel'),
+                          student.educationStatus!.trim(),
+                        ),
+                      ],
                       const SizedBox(height: 8),
                       _buildReportLine(
                         p,
                         loc.translate('todaysAttendanceLabel'),
-                        todayAtt != null
-                            ? loc.localizedAttendanceStatus(todayAtt.status)
-                            : loc.translate('notMarkedYetLabel'),
+                        '${todayAtt != null ? loc.localizedAttendanceStatus(todayAtt.status) : loc.translate('notMarkedYetLabel')} ($presentDays/${allAtt.length})',
                       ),
                       const SizedBox(height: 8),
                       _buildReportLine(
                         p,
                         loc.translate('latestRecitationLabel'),
-                        hasRecitation
-                            ? loc.tr('juzSurahAyahSummary', {
+                        '${hasRecitation ? loc.tr('juzSurahAyahSummary', {
                                 'juz': '${student.currentJuz}',
                                 'surah': SurahNames.formatted(
-                                  student.currentSurah,
+                                  SurahNames.validatedSurahForJuz(
+                                    student.currentJuz,
+                                    student.currentSurah,
+                                  ),
                                   languageCode: loc.locale.languageCode,
                                 ),
                                 'ayah': '${student.currentAyah}',
-                              })
-                            : loc.translate('noRecitationLoggedYet'),
+                              }) : loc.translate('noRecitationLoggedYet')} (${hifzLogs.length})',
                       ),
                       if (latestReport != null &&
                           latestReport.tajweedRating.trim().isNotEmpty) ...[
@@ -2813,10 +2898,22 @@ class _StudentsTabState extends State<StudentsTab> {
                   ),
                 ),
                 const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheetCtx);
+                      _openFullStudentReport(context, student);
+                    },
+                    icon: const Icon(Icons.assessment_rounded, size: 18),
+                    label: Text(loc.translate('viewFullReportAction')),
+                  ),
+                ),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
-                      child: ElevatedButton.icon(
+                      child: OutlinedButton.icon(
                         onPressed: () {
                           Navigator.pop(sheetCtx);
                           _showMarkAttendanceDialog(context, student);
@@ -2831,7 +2928,7 @@ class _StudentsTabState extends State<StudentsTab> {
                       child: OutlinedButton.icon(
                         onPressed: () {
                           Navigator.pop(sheetCtx);
-                          _showWeeklyReportDialog(context, student);
+                          LogHifzDialog.show(context, student: student);
                         },
                         icon: const Icon(Icons.menu_book_rounded, size: 18),
                         label: Text(loc.translate('logHifzAction')),

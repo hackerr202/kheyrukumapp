@@ -45,6 +45,9 @@ class AddStudentDialog extends StatefulWidget {
 class _AddStudentDialogState extends State<AddStudentDialog> {
   final _nameCtrl = TextEditingController();
   final _ageCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
+  final _woredaCtrl = TextEditingController();
+  final _educationStatusCtrl = TextEditingController();
   final _parentNameCtrl = TextEditingController();
   final _parentPhoneCtrl = TextEditingController();
   final _parentEmailCtrl = TextEditingController();
@@ -56,9 +59,6 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
   String _selectedHalaqahName = '';
   String? _selectedParentId;
   bool _createNewParent = true;
-  int _juz = 30;
-  int _surah = 1;
-  static const int _ayah = 1;
   DateTime _enrollmentDate = DateTime.now();
   String _calendarType = 'gregorian';
   String _sponsorshipType = 'none';
@@ -76,10 +76,11 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
     if (existing != null) {
       _nameCtrl.text = existing.fullName;
       _ageCtrl.text = '${existing.age}';
+      _cityCtrl.text = existing.city ?? '';
+      _woredaCtrl.text = existing.woreda ?? '';
+      _educationStatusCtrl.text = existing.educationStatus ?? '';
       _gender = Student.normalizeGender(existing.gender);
       _avatarUrl = existing.avatarUrl;
-      _juz = existing.currentJuz;
-      _surah = existing.currentSurah;
       _enrollmentDate = existing.enrollmentDate;
       _sponsorshipType = existing.sponsorshipType;
       _monthlyTuitionCtrl.text = existing.monthlyTuitionAmount.toStringAsFixed(0);
@@ -118,6 +119,9 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
   void dispose() {
     _nameCtrl.dispose();
     _ageCtrl.dispose();
+    _cityCtrl.dispose();
+    _woredaCtrl.dispose();
+    _educationStatusCtrl.dispose();
     _parentNameCtrl.dispose();
     _parentPhoneCtrl.dispose();
     _parentEmailCtrl.dispose();
@@ -188,10 +192,13 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
           age: parsedAge ?? widget.existingStudent!.age,
           gender: _gender,
           avatarUrl: _avatarUrl,
+          city: _cityCtrl.text.trim(),
+          woreda: _woredaCtrl.text.trim(),
+          educationStatus: _educationStatusCtrl.text.trim(),
           halaqahName: _selectedHalaqahName,
           halaqahId: _selectedHalaqahId,
-          currentJuz: _juz,
-          currentSurah: _surah,
+          currentJuz: widget.existingStudent!.currentJuz,
+          currentSurah: widget.existingStudent!.currentSurah,
           currentAyah: widget.existingStudent!.currentAyah,
           enrollmentDate: _enrollmentDate,
           sponsorshipType: _sponsorshipType,
@@ -232,15 +239,15 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
         age: parsedAge ?? 8,
         gender: _gender,
         avatarUrl: _avatarUrl,
+        city: _cityCtrl.text.trim(),
+        woreda: _woredaCtrl.text.trim(),
+        educationStatus: _educationStatusCtrl.text.trim(),
         halaqahName: _selectedHalaqahName,
         halaqahId: _selectedHalaqahId,
         parentId: finalParentId,
         parentName: finalParentName.isNotEmpty ? finalParentName : loc.roleParent,
         parentPhone: finalParentPhone,
         parentEmail: _parentEmailCtrl.text.trim(),
-        currentJuz: _juz,
-        currentSurah: _surah,
-        currentAyah: _ayah,
         enrollmentDate: _enrollmentDate,
         sponsorshipType: _sponsorshipType,
         monthlyTuitionAmount: monthlyTuition,
@@ -765,7 +772,7 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
               ],
 
               Text(
-                loc.startingMilestone,
+                loc.translate('studentBackgroundSection'),
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
@@ -777,24 +784,70 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
               Row(
                 children: [
                   Expanded(
-                    child: TextFormField(
-                      initialValue: '$_juz',
-                      keyboardType: TextInputType.number,
+                    child: TextField(
+                      controller: _cityCtrl,
                       style: TextStyle(fontSize: 13.5, color: p.ink),
-                      decoration: InputDecoration(labelText: loc.juzLabel),
-                      onChanged: (v) => _juz = int.tryParse(v) ?? 30,
+                      decoration: InputDecoration(
+                        labelText: loc.translate('studentCityLabel'),
+                        hintText: loc.translate('studentCityHint'),
+                        prefixIcon: const Icon(
+                          Icons.location_city_rounded,
+                          size: 18,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: TextFormField(
-                      initialValue: '$_surah',
-                      keyboardType: TextInputType.number,
+                    child: TextField(
+                      controller: _woredaCtrl,
                       style: TextStyle(fontSize: 13.5, color: p.ink),
-                      decoration: InputDecoration(labelText: loc.surahLabel),
-                      onChanged: (v) => _surah = int.tryParse(v) ?? 1,
+                      decoration: InputDecoration(
+                        labelText: loc.translate('studentWoredaLabel'),
+                        hintText: loc.translate('studentWoredaHint'),
+                        prefixIcon: const Icon(Icons.map_outlined, size: 18),
+                      ),
                     ),
                   ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _educationStatusCtrl,
+                onChanged: (_) => setState(() {}),
+                style: TextStyle(fontSize: 13.5, color: p.ink),
+                decoration: InputDecoration(
+                  labelText: loc.translate('educationStatusLabel'),
+                  hintText: loc.translate('educationStatusHint'),
+                  prefixIcon: const Icon(Icons.school_outlined, size: 18),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final key in const [
+                    'eduPresetKg',
+                    'eduPresetElementary',
+                    'eduPresetMiddle',
+                    'eduPresetHighSchool',
+                    'eduPresetUniversity',
+                    'eduPresetFullTimeHifz',
+                  ])
+                    ChoiceChip(
+                      label: Text(
+                        loc.translate(key),
+                        style: const TextStyle(fontSize: 11.5),
+                      ),
+                      selected: _educationStatusCtrl.text.trim() ==
+                          loc.translate(key),
+                      onSelected: (_) {
+                        setState(() {
+                          _educationStatusCtrl.text = loc.translate(key);
+                        });
+                      },
+                    ),
                 ],
               ),
               const SizedBox(height: 16),

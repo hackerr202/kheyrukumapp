@@ -13,6 +13,9 @@ class Student {
   final String? parentEmail;
   final DateTime? dateOfBirth;
   final String? gender; // 'male', 'female', or null
+  final String? city;
+  final String? woreda;
+  final String? educationStatus;
   final int currentJuz;
   final int currentSurah;
   final int currentAyah;
@@ -38,6 +41,9 @@ class Student {
     this.parentEmail,
     this.dateOfBirth,
     this.gender,
+    this.city,
+    this.woreda,
+    this.educationStatus,
     this.currentJuz = 30,
     this.currentSurah = 78,
     this.currentAyah = 1,
@@ -53,6 +59,15 @@ class Student {
 
   bool get isFullySponsored => sponsorshipType.toLowerCase() == 'full';
   bool get isPartiallySponsored => sponsorshipType.toLowerCase() == 'partial';
+
+  /// Compact joined origin string (`City, Woreda`), empty if both blank.
+  String get locationSummary {
+    final parts = [
+      if (city != null && city!.trim().isNotEmpty) city!.trim(),
+      if (woreda != null && woreda!.trim().isNotEmpty) woreda!.trim(),
+    ];
+    return parts.join(', ');
+  }
 
   double get netMonthlyPayable {
     if (isFullySponsored) return 0.0;
@@ -99,6 +114,9 @@ class Student {
       parentEmail: JsonParsers.asNullableString(json['parent_email']),
       dateOfBirth: JsonParsers.asNullableDateTime(json['date_of_birth']),
       gender: normalizeGender(JsonParsers.asNullableString(json['gender'])),
+      city: JsonParsers.asNullableString(json['city']),
+      woreda: JsonParsers.asNullableString(json['woreda']),
+      educationStatus: JsonParsers.asNullableString(json['education_status']),
       currentJuz: JsonParsers.asInt(json['current_juz'], 30),
       currentSurah: JsonParsers.asInt(json['current_surah'], 78),
       currentAyah: JsonParsers.asInt(json['current_ayah'], 1),
@@ -143,6 +161,9 @@ class Student {
       'registration_fee_paid': registrationFeePaid,
       'date_of_birth': dateOfBirth?.toIso8601String(),
       'gender': gender,
+      'city': city,
+      'woreda': woreda,
+      'education_status': educationStatus,
       'created_at': createdAt.toUtc().toIso8601String(),
     };
   }
@@ -158,6 +179,9 @@ class Student {
     String? parentPhone,
     String? parentEmail,
     String? gender,
+    String? city,
+    String? woreda,
+    String? educationStatus,
     int? currentJuz,
     int? currentSurah,
     int? currentAyah,
@@ -182,6 +206,9 @@ class Student {
       parentEmail: parentEmail ?? this.parentEmail,
       dateOfBirth: dateOfBirth,
       gender: gender ?? this.gender,
+      city: city ?? this.city,
+      woreda: woreda ?? this.woreda,
+      educationStatus: educationStatus ?? this.educationStatus,
       currentJuz: currentJuz ?? this.currentJuz,
       currentSurah: currentSurah ?? this.currentSurah,
       currentAyah: currentAyah ?? this.currentAyah,

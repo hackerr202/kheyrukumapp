@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/attendance.dart';
+import '../models/hifz_record.dart';
 import '../models/student.dart';
 import '../models/weekly_report.dart';
 import '../utils/json_parsers.dart';
+import '../utils/surah_names.dart';
 import '../utils/uuid_v4.dart';
 import 'auth_session_service.dart';
 import 'connectivity_service.dart';
@@ -23,13 +25,16 @@ class StudentService {
   final List<Student> _students = [];
   final Map<String, List<AttendanceRecord>> _attendanceMap = {};
   final Map<String, List<WeeklyReport>> _weeklyReportsMap = {};
+  final Map<String, List<HifzRecord>> _hifzLogsMap = {};
   final List<Map<String, String>> _cachedRegisteredParents = [];
   bool _cacheLoaded = false;
 
   RealtimeChannel? _attendanceRealtimeChannel;
   RealtimeChannel? _reportsRealtimeChannel;
+  RealtimeChannel? _hifzRealtimeChannel;
   Timer? _attRealtimeDebounce;
   Timer? _repRealtimeDebounce;
+  Timer? _hifzRealtimeDebounce;
 
   final StreamController<List<Student>> _studentsController =
       StreamController<List<Student>>.broadcast();
@@ -38,9 +43,13 @@ class StudentService {
       _attendanceController =
       StreamController<Map<String, List<AttendanceRecord>>>.broadcast();
 
+  final StreamController<Map<String, List<HifzRecord>>> _hifzController =
+      StreamController<Map<String, List<HifzRecord>>>.broadcast();
+
   Stream<List<Student>> get studentsStream => _studentsController.stream;
   Stream<Map<String, List<AttendanceRecord>>> get attendanceStream =>
       _attendanceController.stream;
+  Stream<Map<String, List<HifzRecord>>> get hifzStream => _hifzController.stream;
 
   List<Student> get allStudents => List.unmodifiable(_students);
 
@@ -90,6 +99,22 @@ class StudentService {
     );
   }
 
+  Future<void> _saveHifzCache() async {
+    final uid = _uid;
+    if (uid.isEmpty) return;
+    final flat = <Map<String, dynamic>>[];
+    for (final list in _hifzLogsMap.values) {
+      for (final rec in list) {
+        flat.add(rec.toJson());
+      }
+    }
+    await LocalStorageService.instance.saveUserJsonList(
+      uid,
+      'hifz_records',
+      flat,
+    );
+  }
+
   Future<void> _saveRegisteredParentsCache() async {
     final uid = _uid;
     if (uid.isEmpty) return;
@@ -121,15 +146,53 @@ class StudentService {
         parentName: p['_parent_name']?.toString() ?? 'Parent',
         parentPhone: p['_parent_phone']?.toString() ?? '',
         parentEmail: p['_parent_email']?.toString(),
-        currentJuz: JsonParsers.asInt(p['current_juz'], 1),
-        currentSurah: JsonParsers.asInt(p['current_surah'], 1),
+        city: JsonParsers.asNullableString(p['city']),
+        woreda: JsonParsers.asNullableString(p['woreda']),
+        educationStatus: JsonParsers.asNullableString(p['education_status']),
+        currentJuz: JsonParsers.asInt(p['current_juz'], 30),
+        currentSurah: JsonParsers.asInt(p['current_surah'], 78),
         currentAyah: JsonParsers.asInt(p['current_ayah'], 1),
         monthlyFeeStatus: 'pending',
-        monthlyFeeAmount: 50.0,
+        monthlyFeeAmount: 500.0,
         createdAt: JsonParsers.asDateTime(p['created_at'], mut.createdAt),
       );
       _students.removeWhere((s) => s.id == id);
       _students.insert(0, student);
+    }
+  }
+
+  void _applyPendingHifzOverlays() {
+    final pending = OfflineSyncService.instance
+        .pendingMutationsForEntity(OfflineEntityTypes.hifz);
+    for (final mut in pending) {
+      final p = mut.payload;
+      final studentId = p['student_id']?.toString() ?? '';
+      final recId = p['id']?.toString() ?? mut.id;
+      if (studentId.isEmpty || recId.isEmpty) continue;
+      final studentMatches = _students.where((s) => s.id == studentId);
+      final student = studentMatches.isNotEmpty ? studentMatches.first : null;
+      final rec = HifzRecord(
+        id: recId,
+        studentId: studentId,
+        studentName:
+            student?.fullName ?? p['_student_name']?.toString() ?? 'Student',
+        teacherId: p['teacher_id']?.toString(),
+        teacherName: p['_teacher_name']?.toString() ?? 'Assigned Ustaz',
+        juzNumber: JsonParsers.asInt(p['juz_number'], 30).clamp(1, 30),
+        surahNumber: JsonParsers.asInt(p['surah_number'], 78).clamp(1, 114),
+        ayahStart: JsonParsers.asInt(p['ayah_start'], 1),
+        ayahEnd: JsonParsers.asInt(p['ayah_end'], 1),
+        sessionType:
+            HifzRecord.normalizeSessionType(p['session_type']?.toString()),
+        rating: HifzRecord.normalizeRating(p['rating']?.toString()),
+        mistakesCount: JsonParsers.asInt(p['mistakes_count'], 0),
+        tajweedNotes: p['tajweed_notes']?.toString(),
+        sessionDate: JsonParsers.asDateTime(p['session_date'], mut.createdAt),
+        createdAt: mut.createdAt.toLocal(),
+      );
+      final list = _hifzLogsMap.putIfAbsent(studentId, () => []);
+      list.removeWhere((r) => r.id == recId);
+      list.insert(0, rec);
     }
   }
 
@@ -254,6 +317,19 @@ class StudentService {
         _studentsController.add(List.from(_students));
       }
 
+      final cachedHifz = await LocalStorageService.instance
+          .getUserJsonList(uid, 'hifz_records');
+      if (cachedHifz.isNotEmpty && _hifzLogsMap.isEmpty) {
+        for (final item in cachedHifz) {
+          final rec = HifzRecord.fromJson(item);
+          _hifzLogsMap.putIfAbsent(rec.studentId, () => []).add(rec);
+        }
+      }
+      _applyPendingHifzOverlays();
+      if (_hifzLogsMap.isNotEmpty && !_hifzController.isClosed) {
+        _hifzController.add(Map.from(_hifzLogsMap));
+      }
+
       final cachedParents = await LocalStorageService.instance
           .getUserJsonList(uid, 'registered_parents');
       if (cachedParents.isNotEmpty && _cachedRegisteredParents.isEmpty) {
@@ -277,6 +353,7 @@ class StudentService {
     await fetchStudentsFromCloud();
     await fetchAttendanceFromCloud();
     await fetchWeeklyReportsFromCloud();
+    await fetchHifzLogsFromCloud();
     await _subscribeRealtime();
   }
 
@@ -288,10 +365,14 @@ class StudentService {
     _attRealtimeDebounce = null;
     _repRealtimeDebounce?.cancel();
     _repRealtimeDebounce = null;
+    _hifzRealtimeDebounce?.cancel();
+    _hifzRealtimeDebounce = null;
     final attCh = _attendanceRealtimeChannel;
     final repCh = _reportsRealtimeChannel;
+    final hifzCh = _hifzRealtimeChannel;
     _attendanceRealtimeChannel = null;
     _reportsRealtimeChannel = null;
+    _hifzRealtimeChannel = null;
 
     if (attCh != null) {
       try {
@@ -307,10 +388,18 @@ class StudentService {
         debugPrint('[StudentService] remove reports channel note: $e');
       }
     }
+    if (hifzCh != null) {
+      try {
+        await client?.removeChannel(hifzCh);
+      } catch (e) {
+        debugPrint('[StudentService] remove hifz channel note: $e');
+      }
+    }
 
     _students.clear();
     _attendanceMap.clear();
     _weeklyReportsMap.clear();
+    _hifzLogsMap.clear();
     _cachedRegisteredParents.clear();
     _cacheLoaded = false;
 
@@ -320,10 +409,14 @@ class StudentService {
     if (!_attendanceController.isClosed) {
       _attendanceController.add({});
     }
+    if (!_hifzController.isClosed) {
+      _hifzController.add({});
+    }
     if (uid.isNotEmpty) {
       await LocalStorageService.instance.removeUserCache(uid, 'students');
       await LocalStorageService.instance.removeUserCache(uid, 'attendance');
       await LocalStorageService.instance.removeUserCache(uid, 'weekly_reports');
+      await LocalStorageService.instance.removeUserCache(uid, 'hifz_records');
       await LocalStorageService.instance
           .removeUserCache(uid, 'registered_parents');
     }
@@ -344,6 +437,16 @@ class StudentService {
     _repRealtimeDebounce = Timer(const Duration(milliseconds: 1500), () {
       if (SupabaseService.instance.currentUser != null) {
         fetchWeeklyReportsFromCloud();
+      }
+    });
+  }
+
+  void _scheduleHifzRefresh() {
+    _hifzRealtimeDebounce?.cancel();
+    _hifzRealtimeDebounce = Timer(const Duration(milliseconds: 1500), () {
+      if (SupabaseService.instance.currentUser != null) {
+        fetchHifzLogsFromCloud();
+        fetchStudentsFromCloud();
       }
     });
   }
@@ -427,6 +530,21 @@ class StudentService {
             },
           )
           .subscribe();
+
+      final oldHifzCh = _hifzRealtimeChannel;
+      _hifzRealtimeChannel = null;
+      if (oldHifzCh != null) {
+        await client.removeChannel(oldHifzCh);
+      }
+      _hifzRealtimeChannel = client
+          .channel('public:hifz_records')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'hifz_records',
+            callback: (_) => _scheduleHifzRefresh(),
+          )
+          .subscribe();
     } catch (e) {
       debugPrint('[StudentService] Realtime subscription note: $e');
     }
@@ -442,7 +560,7 @@ class StudentService {
           .from('student_attendance')
           .select('*, students(full_name, halaqah_id)')
           .order('session_date', ascending: false)
-          .limit(300);
+          .limit(1000);
       if (res is List) {
         _attendanceMap.clear();
         for (final item in res) {
@@ -509,6 +627,39 @@ class StudentService {
     }
   }
 
+  /// Fetch individual Hifz logs from `public.hifz_records` (preserving offline overlays).
+  Future<void> fetchHifzLogsFromCloud() async {
+    final client = SupabaseService.instance.client;
+    if (client == null || SupabaseService.instance.currentUser == null) return;
+    if (!ConnectivityService.instance.isOnline) return;
+    try {
+      final res = await client
+          .from('hifz_records')
+          .select('*, students(full_name), profiles:teacher_id(full_name)')
+          .order('session_date', ascending: false)
+          .order('created_at', ascending: false)
+          .limit(1000);
+      if (res is List) {
+        _hifzLogsMap.clear();
+        for (final item in res) {
+          final map = Map<String, dynamic>.from(item as Map);
+          final rec = HifzRecord.fromJson(map);
+          _hifzLogsMap.putIfAbsent(rec.studentId, () => []).add(rec);
+        }
+        _applyPendingHifzOverlays();
+        if (!_hifzController.isClosed) {
+          _hifzController.add(Map.from(_hifzLogsMap));
+        }
+        await _saveHifzCache();
+      }
+    } catch (e) {
+      debugPrint('[StudentService] fetchHifzLogsFromCloud notice: $e');
+      if (ConnectivityService.isNetworkError(e)) {
+        ConnectivityService.instance.reportNetworkFailure();
+      }
+    }
+  }
+
   static bool _isValidUuid(String? str) => UuidV4.isValid(str);
 
   /// Fetch enrolled students from Supabase Cloud (preserving pending offline additions).
@@ -521,7 +672,7 @@ class StudentService {
       final res = await client
           .from('students')
           .select(
-            'id, full_name, age, gender, avatar_url, halaqah_id, current_juz, current_surah, current_ayah, date_of_birth, '
+            'id, full_name, age, gender, avatar_url, halaqah_id, city, woreda, education_status, current_juz, current_surah, current_ayah, date_of_birth, '
             'enrollment_date, sponsorship_type, monthly_tuition_amount, sponsored_discount_amount, registration_fee_paid, created_at, '
             'halaqahs:halaqah_id(name), '
             'parent_students(parent_id, profiles:parent_id(full_name, phone, email))',
@@ -715,20 +866,32 @@ class StudentService {
     return _weeklyReportsMap[studentId] ?? [];
   }
 
+  /// Get chronological Hifz logs for a student.
+  List<HifzRecord> getHifzLogsForStudent(String studentId) {
+    return _hifzLogsMap[studentId] ?? [];
+  }
+
+  /// All Hifz logs across all loaded students.
+  List<HifzRecord> get allHifzLogs =>
+      _hifzLogsMap.values.expand((e) => e).toList();
+
   /// Admin Action: Add new student (online-first, automatically queues offline with genuine UUID v4).
   Future<Student> addStudent({
     required String fullName,
     required int age,
     String? gender,
     String? avatarUrl,
+    String? city,
+    String? woreda,
+    String? educationStatus,
     required String halaqahName,
     required String parentId,
     required String parentName,
     required String parentPhone,
     String? parentEmail,
-    required int currentJuz,
-    required int currentSurah,
-    required int currentAyah,
+    int currentJuz = 30,
+    int currentSurah = 78,
+    int currentAyah = 1,
     String? halaqahId,
     DateTime? enrollmentDate,
     String sponsorshipType = 'none',
@@ -740,6 +903,12 @@ class StudentService {
     final effectiveEnrollment = enrollmentDate ?? createdAt;
     final createdAtIso = createdAt.toUtc().toIso8601String();
     final cleanGender = Student.normalizeGender(gender);
+    final cleanCity = city?.trim().isNotEmpty == true ? city!.trim() : null;
+    final cleanWoreda =
+        woreda?.trim().isNotEmpty == true ? woreda!.trim() : null;
+    final cleanEdu = educationStatus?.trim().isNotEmpty == true
+        ? educationStatus!.trim()
+        : null;
     final cleanSponsor = Student.normalizeSponsorshipType(sponsorshipType);
 
     final Map<String, dynamic> insertPayload = {
@@ -747,6 +916,9 @@ class StudentService {
       'full_name': fullName.trim(),
       'age': age,
       if (cleanGender != null) 'gender': cleanGender,
+      if (cleanCity != null) 'city': cleanCity,
+      if (cleanWoreda != null) 'woreda': cleanWoreda,
+      if (cleanEdu != null) 'education_status': cleanEdu,
       'current_juz': currentJuz,
       'current_surah': currentSurah,
       'current_ayah': currentAyah,
@@ -769,6 +941,9 @@ class StudentService {
         age: age,
         gender: cleanGender,
         avatarUrl: avatarUrl,
+        city: cleanCity,
+        woreda: cleanWoreda,
+        educationStatus: cleanEdu,
         halaqahId: _isValidUuid(halaqahId) ? halaqahId : null,
         halaqahName: halaqahName,
         parentId: _isValidUuid(parentId) ? parentId : null,
@@ -884,6 +1059,9 @@ class StudentService {
     required int age,
     String? gender,
     String? avatarUrl,
+    String? city,
+    String? woreda,
+    String? educationStatus,
     required String halaqahName,
     String? halaqahId,
     required int currentJuz,
@@ -896,6 +1074,12 @@ class StudentService {
     bool? registrationFeePaid,
   }) async {
     final cleanGender = Student.normalizeGender(gender);
+    final cleanCity = city?.trim().isNotEmpty == true ? city!.trim() : null;
+    final cleanWoreda =
+        woreda?.trim().isNotEmpty == true ? woreda!.trim() : null;
+    final cleanEdu = educationStatus?.trim().isNotEmpty == true
+        ? educationStatus!.trim()
+        : null;
     final resolvedHalaqahId =
         _isValidUuid(halaqahId) ? halaqahId : existing.halaqahId;
     final nextEnrollment = enrollmentDate ?? existing.enrollmentDate;
@@ -911,6 +1095,9 @@ class StudentService {
       'full_name': fullName.trim(),
       'age': age,
       'gender': cleanGender,
+      'city': cleanCity,
+      'woreda': cleanWoreda,
+      'education_status': cleanEdu,
       'current_juz': currentJuz,
       'current_surah': currentSurah,
       'current_ayah': currentAyah,
@@ -928,6 +1115,9 @@ class StudentService {
         fullName: fullName.trim(),
         age: age,
         gender: cleanGender,
+        city: cleanCity,
+        woreda: cleanWoreda,
+        educationStatus: cleanEdu,
         avatarUrl:
             (avatarUrl != null && avatarUrl.isNotEmpty) ? avatarUrl : existing.avatarUrl,
         halaqahId: resolvedHalaqahId,
@@ -1370,6 +1560,202 @@ class StudentService {
           queueOffline: true,
         );
         return;
+      }
+      rethrow;
+    }
+  }
+
+  /// Teacher/Admin Action: Record a structured Hifz recitation entry in `public.hifz_records`
+  /// and synchronize the student's current Juz/Surah/Ayah milestone (works online & offline).
+  Future<HifzRecord> recordHifzLog({
+    required String studentId,
+    required int juzNumber,
+    required int surahNumber,
+    required int ayahStart,
+    required int ayahEnd,
+    String sessionType = 'sabaq',
+    String rating = 'good',
+    int mistakesCount = 0,
+    String? tajweedNotes,
+    DateTime? sessionDate,
+    String? teacherName,
+  }) async {
+    if (!_isValidUuid(studentId)) {
+      throw Exception('Cannot record Hifz log: invalid student ID.');
+    }
+
+    final studentMatches = _students.where((s) => s.id == studentId);
+    final student = studentMatches.isNotEmpty
+        ? studentMatches.first
+        : Student(
+            id: studentId,
+            fullName: 'Student',
+            createdAt: DateTime.now(),
+          );
+
+    final recId = UuidV4.generate();
+    final effectiveDate = sessionDate ?? DateTime.now();
+    final dateStr = effectiveDate.toIso8601String().substring(0, 10);
+    final cleanJuz = juzNumber.clamp(1, 30);
+    final cleanSurah = SurahNames.validatedSurahForJuz(cleanJuz, surahNumber);
+    final cleanStart = ayahStart.clamp(1, 286);
+    final cleanEnd = ayahEnd.clamp(cleanStart, 286);
+    final cleanType = HifzRecord.normalizeSessionType(sessionType);
+    final cleanRating = HifzRecord.normalizeRating(rating);
+    final cleanMistakes = mistakesCount < 0 ? 0 : mistakesCount;
+    final cleanNotes = tajweedNotes?.trim().isNotEmpty == true
+        ? tajweedNotes!.trim()
+        : null;
+
+    final teacherId = AuthSessionService.instance.userId;
+    final resolvedTeacherName = teacherName ??
+        (AuthSessionService.instance.userName.isNotEmpty
+            ? AuthSessionService.instance.userName
+            : 'Assigned Ustaz');
+
+    final payload = <String, dynamic>{
+      'id': recId,
+      'student_id': student.id,
+      'juz_number': cleanJuz,
+      'surah_number': cleanSurah,
+      'ayah_start': cleanStart,
+      'ayah_end': cleanEnd,
+      'session_type': cleanType,
+      'rating': cleanRating,
+      'mistakes_count': cleanMistakes,
+      if (cleanNotes != null) 'tajweed_notes': cleanNotes,
+      'session_date': dateStr,
+    };
+    if (_isValidUuid(teacherId)) {
+      payload['teacher_id'] = teacherId;
+    }
+
+    Future<HifzRecord> applyLocally({
+      required String resolvedId,
+      required DateTime createdAt,
+      required bool queueOffline,
+    }) async {
+      final rec = HifzRecord(
+        id: resolvedId,
+        studentId: student.id,
+        studentName: student.fullName,
+        teacherId: _isValidUuid(teacherId) ? teacherId : null,
+        teacherName: resolvedTeacherName,
+        juzNumber: cleanJuz,
+        surahNumber: cleanSurah,
+        ayahStart: cleanStart,
+        ayahEnd: cleanEnd,
+        sessionType: cleanType,
+        rating: cleanRating,
+        mistakesCount: cleanMistakes,
+        tajweedNotes: cleanNotes,
+        sessionDate: effectiveDate,
+        createdAt: createdAt,
+      );
+
+      final list = _hifzLogsMap.putIfAbsent(student.id, () => []);
+      list.removeWhere((r) => r.id == resolvedId);
+      list.insert(0, rec);
+      list.sort((a, b) {
+        final cmp = b.sessionDate.compareTo(a.sessionDate);
+        return cmp != 0 ? cmp : b.createdAt.compareTo(a.createdAt);
+      });
+      if (!_hifzController.isClosed) {
+        _hifzController.add(Map.from(_hifzLogsMap));
+      }
+      await _saveHifzCache();
+
+      // Keep student's current milestone synced if this log is the latest session
+      final latestRecord = list.first;
+      if (latestRecord.id == rec.id) {
+        final idx = _students.indexWhere((s) => s.id == student.id);
+        if (idx != -1) {
+          _students[idx] = _students[idx].copyWith(
+            currentJuz: cleanJuz,
+            currentSurah: cleanSurah,
+            currentAyah: cleanEnd,
+          );
+          if (!_studentsController.isClosed) {
+            _studentsController.add(List.from(_students));
+          }
+          await _saveStudentsCache();
+        }
+      }
+
+      if (queueOffline) {
+        await OfflineSyncService.instance.enqueue(
+          entityType: OfflineEntityTypes.hifz,
+          operation: 'upsert',
+          id: resolvedId,
+          payload: {
+            ...payload,
+            'id': resolvedId,
+            '_student_name': student.fullName,
+            '_teacher_name': resolvedTeacherName,
+          },
+          displayLabel: 'Hifz: ${student.fullName} (Juz $cleanJuz)',
+          triggerImmediateSync: false,
+        );
+      }
+      return rec;
+    }
+
+    final client = SupabaseService.instance.client;
+    if (!ConnectivityService.instance.isOnline || client == null) {
+      return await applyLocally(
+        resolvedId: recId,
+        createdAt: DateTime.now(),
+        queueOffline: true,
+      );
+    }
+
+    try {
+      final inserted = await client
+          .from('hifz_records')
+          .upsert(payload, onConflict: 'id')
+          .select('id, created_at')
+          .single();
+      final finalId = inserted['id']?.toString() ?? recId;
+
+      try {
+        await client.from('students').update({
+          'current_juz': cleanJuz,
+          'current_surah': cleanSurah,
+          'current_ayah': cleanEnd,
+        }).eq('id', student.id);
+      } catch (syncErr) {
+        debugPrint('[StudentService] student milestone sync note: $syncErr');
+      }
+
+      final record = await applyLocally(
+        resolvedId: finalId,
+        createdAt: JsonParsers.asDateTime(inserted['created_at']),
+        queueOffline: false,
+      );
+
+      if (student.parentId != null && _isValidUuid(student.parentId)) {
+        final surahName = SurahNames.nameFor(cleanSurah);
+        PushNotificationService.instance.dispatchPushToUsers(
+          userIds: [student.parentId!],
+          title: 'Hifz Progress Logged',
+          body:
+              '${student.fullName}: Juz $cleanJuz • $surahName ($cleanStart-$cleanEnd).',
+          type: 'hifz',
+          data: {
+            'student_id': student.id,
+            'hifz_id': finalId,
+          },
+        );
+      }
+      return record;
+    } catch (e) {
+      if (ConnectivityService.isNetworkError(e)) {
+        ConnectivityService.instance.reportNetworkFailure();
+        return await applyLocally(
+          resolvedId: recId,
+          createdAt: DateTime.now(),
+          queueOffline: true,
+        );
       }
       rethrow;
     }
