@@ -270,20 +270,18 @@ class AuthSessionService {
               .eq('teacher_id', _userId)
               .order('shift', ascending: true)
               .order('name', ascending: true);
-          if (rows is List) {
+          if (rows != null) {
             for (final item in rows) {
-              if (item is Map) {
-                final hid = item['id']?.toString().trim() ?? '';
-                final hname = item['name']?.toString().trim() ?? '';
-                final hshift =
-                    (item['shift']?.toString().trim() ?? 'morning').toLowerCase();
-                if (hid.isNotEmpty && hname.isNotEmpty) {
-                  loadedClasses.add({
-                    'id': hid,
-                    'name': hname,
-                    'shift': hshift == 'afternoon' ? 'afternoon' : 'morning',
-                  });
-                }
+              final hid = item['id']?.toString().trim() ?? '';
+              final hname = item['name']?.toString().trim() ?? '';
+              final hshift =
+                  (item['shift']?.toString().trim() ?? 'morning').toLowerCase();
+              if (hid.isNotEmpty && hname.isNotEmpty) {
+                loadedClasses.add({
+                  'id': hid,
+                  'name': hname,
+                  'shift': hshift == 'afternoon' ? 'afternoon' : 'morning',
+                });
               }
             }
           }

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../localization/locale_notifier.dart';
 import '../localization/notification_templates.dart';
 import '../models/payment.dart';
+import '../models/student.dart';
 import '../utils/json_parsers.dart';
 import 'auth_session_service.dart';
 import 'connectivity_service.dart';

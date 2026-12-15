@@ -5,7 +5,6 @@ import '../../core/models/attendance.dart';
 import '../../core/models/hifz_record.dart';
 import '../../core/models/payment.dart';
 import '../../core/models/student.dart';
-import '../../core/models/weekly_report.dart';
 import '../../core/services/auth_session_service.dart';
 import '../../core/services/payment_service.dart';
 import '../../core/services/student_service.dart';

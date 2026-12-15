@@ -2,7 +2,6 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../models/teacher_attendance.dart';
-import '../utils/json_parsers.dart';
 import 'auth_session_service.dart';
 import 'connectivity_service.dart';
 import 'local_storage_service.dart';
