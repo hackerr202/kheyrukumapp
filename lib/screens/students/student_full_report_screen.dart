@@ -111,7 +111,7 @@ class _StudentFullReportScreenState extends State<StudentFullReportScreen> {
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
     final loc = AppLocalizations.of(context);
-    final isAdmin = AuthSessionService.instance.isAdminRole;
+    final isAdmin = AuthSessionService.instance.isAdmin;
     final canLog = isAdmin || AuthSessionService.instance.isTeacher;
 
     return Scaffold(

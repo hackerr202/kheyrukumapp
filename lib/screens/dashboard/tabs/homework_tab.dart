@@ -876,13 +876,17 @@ class _HomeworkTabState extends State<HomeworkTab> {
   }
 
   Future<void> _showCreateAssignmentDialog(
-      BuildContext context, String assignedHalaqah) async {
+    BuildContext context,
+    String assignedHalaqah, {
+    String? halaqahId,
+  }) async {
     final p = AppColors.of(context);
     final loc = AppLocalizations.of(context);
     final saved = await showDialog<bool>(
       context: context,
       builder: (_) => _CreateAssignmentDialog(
         assignedHalaqah: assignedHalaqah,
+        initialHalaqahId: halaqahId,
         palette: p,
       ),
     );
