@@ -61,7 +61,7 @@ class HomeworkAssignment {
     final resolvedHalaqahName =
         JsonParsers.asNullableString(json['halaqah_name']) ??
             JsonParsers.asNullableString(halaqahObj?['name']) ??
-            'Halaqah Circle';
+            'Class';
     final resolvedTeacherName =
         JsonParsers.asNullableString(json['teacher_name']) ??
             JsonParsers.asNullableString(profileObj?['full_name']) ??

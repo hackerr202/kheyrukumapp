@@ -65,6 +65,15 @@ class MonthlyPayment {
   final String? reviewedBy;
   final String? verifiedByName;
   final String? notes;
+  final String calendarType; // 'gregorian' | 'ethiopian'
+  final String? ethiopianMonthLabel;
+  final String sponsorshipType; // 'none' | 'full' | 'partial'
+  final double baseAmount;
+  final double sponsorshipAmount;
+  final double registrationFee;
+  final String feeType; // 'monthly' | 'registration' | 'monthly_with_registration'
+  final DateTime? lastRemindedDate;
+  final DateTime? adminOverdueAlertedAt;
 
   const MonthlyPayment({
     required this.id,
@@ -86,10 +95,31 @@ class MonthlyPayment {
     this.reviewedBy,
     this.verifiedByName,
     this.notes,
-  });
+    this.calendarType = 'gregorian',
+    this.ethiopianMonthLabel,
+    this.sponsorshipType = 'none',
+    double? baseAmount,
+    this.sponsorshipAmount = 0.0,
+    this.registrationFee = 0.0,
+    this.feeType = 'monthly',
+    this.lastRemindedDate,
+    this.adminOverdueAlertedAt,
+  }) : baseAmount = baseAmount ?? amount;
+
+  bool get isEthiopianCalendar => calendarType.toLowerCase() == 'ethiopian';
+  bool get hasSponsorship =>
+      sponsorshipType != 'none' || sponsorshipAmount > 0;
+  bool get hasRegistrationFee => registrationFee > 0;
+  String get displayMonth =>
+      (isEthiopianCalendar &&
+              ethiopianMonthLabel != null &&
+              ethiopianMonthLabel!.trim().isNotEmpty)
+          ? '${ethiopianMonthLabel!.trim()} ($month)'
+          : month;
 
   factory MonthlyPayment.fromJson(Map<String, dynamic> json) {
     final due = JsonParsers.asDateTime(json['due_date']);
+    final amt = JsonParsers.asDouble(json['amount'], 0.0);
     return MonthlyPayment(
       id: JsonParsers.asString(json['id']),
       parentId: JsonParsers.asString(json['parent_id']),
@@ -99,7 +129,7 @@ class MonthlyPayment {
       studentName: JsonParsers.asNullableString(json['student_name']) ?? 'Student',
       month: JsonParsers.asNullableString(json['month'] ?? json['month_year']) ??
           'Current Month',
-      amount: JsonParsers.asDouble(json['amount'], 0.0),
+      amount: amt,
       dueDate: due,
       feeStartDate: JsonParsers.asDateTime(json['fee_start_date'], due),
       status: JsonParsers.asNullableString(json['status']) ?? 'pending',
@@ -111,6 +141,24 @@ class MonthlyPayment {
       reviewedBy: JsonParsers.asNullableString(json['reviewed_by']),
       verifiedByName: JsonParsers.asNullableString(json['verified_by_name']),
       notes: JsonParsers.asNullableString(json['notes']),
+      calendarType:
+          (JsonParsers.asNullableString(json['calendar_type']) ?? 'gregorian')
+              .toLowerCase(),
+      ethiopianMonthLabel:
+          JsonParsers.asNullableString(json['ethiopian_month_label']),
+      sponsorshipType:
+          (JsonParsers.asNullableString(json['sponsorship_type']) ?? 'none')
+              .toLowerCase(),
+      baseAmount: JsonParsers.asDouble(json['base_amount'], amt),
+      sponsorshipAmount: JsonParsers.asDouble(json['sponsorship_amount'], 0.0),
+      registrationFee: JsonParsers.asDouble(json['registration_fee'], 0.0),
+      feeType:
+          (JsonParsers.asNullableString(json['fee_type']) ?? 'monthly')
+              .toLowerCase(),
+      lastRemindedDate:
+          JsonParsers.asNullableDateTime(json['last_reminded_date']),
+      adminOverdueAlertedAt:
+          JsonParsers.asNullableDateTime(json['admin_overdue_alerted_at']),
     );
   }
 
@@ -135,6 +183,17 @@ class MonthlyPayment {
       'reviewed_by': reviewedBy,
       'verified_by_name': verifiedByName,
       'notes': notes,
+      'calendar_type': calendarType,
+      'ethiopian_month_label': ethiopianMonthLabel,
+      'sponsorship_type': sponsorshipType,
+      'base_amount': baseAmount,
+      'sponsorship_amount': sponsorshipAmount,
+      'registration_fee': registrationFee,
+      'fee_type': feeType,
+      'last_reminded_date':
+          lastRemindedDate?.toIso8601String().substring(0, 10),
+      'admin_overdue_alerted_at':
+          adminOverdueAlertedAt?.toUtc().toIso8601String(),
     };
   }
 
@@ -171,6 +230,15 @@ class MonthlyPayment {
     String? reviewedBy,
     String? verifiedByName,
     String? notes,
+    String? calendarType,
+    String? ethiopianMonthLabel,
+    String? sponsorshipType,
+    double? baseAmount,
+    double? sponsorshipAmount,
+    double? registrationFee,
+    String? feeType,
+    DateTime? lastRemindedDate,
+    DateTime? adminOverdueAlertedAt,
   }) {
     return MonthlyPayment(
       id: id,
@@ -192,6 +260,16 @@ class MonthlyPayment {
       reviewedBy: reviewedBy ?? this.reviewedBy,
       verifiedByName: verifiedByName ?? this.verifiedByName,
       notes: notes ?? this.notes,
+      calendarType: calendarType ?? this.calendarType,
+      ethiopianMonthLabel: ethiopianMonthLabel ?? this.ethiopianMonthLabel,
+      sponsorshipType: sponsorshipType ?? this.sponsorshipType,
+      baseAmount: baseAmount ?? this.baseAmount,
+      sponsorshipAmount: sponsorshipAmount ?? this.sponsorshipAmount,
+      registrationFee: registrationFee ?? this.registrationFee,
+      feeType: feeType ?? this.feeType,
+      lastRemindedDate: lastRemindedDate ?? this.lastRemindedDate,
+      adminOverdueAlertedAt:
+          adminOverdueAlertedAt ?? this.adminOverdueAlertedAt,
     );
   }
 }

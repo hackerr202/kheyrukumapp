@@ -12,6 +12,7 @@ import 'notification_center_service.dart';
 import 'offline_sync_service.dart';
 import 'push_notification_service.dart';
 import 'storage_service.dart';
+import 'student_service.dart';
 import 'supabase_service.dart';
 
 /// Payment & Tuition Service backed by Supabase `monthly_payments`
@@ -45,10 +46,12 @@ class PaymentService {
   ];
 
   final List<MonthlyPayment> _payments = [];
+  final Map<String, List<MonthlyPayment>> _paymentsByStudent = {};
   final Map<String, String> _reviewerNamesById = {};
   final ValueNotifier<List<CenterPaymentChannel>> paymentChannelsNotifier =
       ValueNotifier<List<CenterPaymentChannel>>(_defaultChannels);
   bool _cacheLoaded = false;
+  DateTime? _lastLocalMutationAt;
   final StreamController<List<MonthlyPayment>> _paymentsController =
       StreamController<List<MonthlyPayment>>.broadcast();
   RealtimeChannel? _channel;
@@ -57,14 +60,31 @@ class PaymentService {
   Stream<List<MonthlyPayment>> get paymentsStream => _paymentsController.stream;
   List<MonthlyPayment> get allPayments => List.unmodifiable(_payments);
 
+  List<MonthlyPayment> getPaymentsForStudent(String studentId) =>
+      _paymentsByStudent[studentId] ?? const [];
+
   String get _uid => AuthSessionService.instance.userId.isNotEmpty
       ? AuthSessionService.instance.userId
       : (SupabaseService.instance.currentUser?.id ?? '');
 
+  void _rebuildStudentIndex() {
+    _paymentsByStudent.clear();
+    for (final p in _payments) {
+      if (p.studentId.isNotEmpty) {
+        (_paymentsByStudent[p.studentId] ??= []).add(p);
+      }
+    }
+  }
+
   void _emit() {
+    _rebuildStudentIndex();
     if (!_paymentsController.isClosed) {
       _paymentsController.add(List.from(_payments));
     }
+  }
+
+  void _markLocalMutation() {
+    _lastLocalMutationAt = DateTime.now();
   }
 
   Future<void> _saveToCache() async {
@@ -90,26 +110,12 @@ class PaymentService {
               mut.localMediaPath!.trim().isNotEmpty)
           ? 'local://${mut.localMediaPath}'
           : (p['receipt_url']?.toString() ?? existing.receiptUrl);
-      _payments[idx] = MonthlyPayment(
-        id: existing.id,
-        parentId: existing.parentId,
-        parentName: existing.parentName,
-        parentEmail: existing.parentEmail,
-        studentId: existing.studentId,
-        studentName: existing.studentName,
-        month: existing.month,
-        amount: existing.amount,
-        dueDate: existing.dueDate,
-        feeStartDate: existing.feeStartDate,
+      _payments[idx] = existing.copyWith(
         status: p['status']?.toString() ?? 'submitted',
         receiptUrl: localReceipt,
-        receiptLocalMock: existing.receiptLocalMock,
         rejectionReason: null,
         submittedAt:
             JsonParsers.asNullableDateTime(p['submitted_at']) ?? mut.createdAt,
-        reviewedAt: existing.reviewedAt,
-        reviewedBy: existing.reviewedBy,
-        verifiedByName: existing.verifiedByName,
         notes: p['notes']?.toString() ?? existing.notes,
       );
     }
@@ -148,7 +154,10 @@ class PaymentService {
     await _loadFromCache();
     final client = SupabaseService.instance.client;
     if (client == null || SupabaseService.instance.currentUser == null) return;
-    await refresh();
+    await Future.wait([
+      refresh(),
+      fetchPaymentChannels(),
+    ]);
     try {
       final oldCh = _channel;
       _channel = null;
@@ -184,7 +193,9 @@ class PaymentService {
       }
     }
     _payments.clear();
+    _paymentsByStudent.clear();
     _reviewerNamesById.clear();
+    _lastLocalMutationAt = null;
     paymentChannelsNotifier.value = _defaultChannels;
     _cacheLoaded = false;
     _emit();
@@ -294,8 +305,11 @@ class PaymentService {
     final keptIds = sanitized.map((c) => c.id).toSet();
     final removedIds =
         existingById.keys.where((id) => !keptIds.contains(id)).toList();
-    for (final oldId in removedIds) {
-      await client.from('center_payment_channels').delete().eq('id', oldId);
+    if (removedIds.isNotEmpty) {
+      await client
+          .from('center_payment_channels')
+          .delete()
+          .inFilter('id', removedIds);
     }
 
     paymentChannelsNotifier.value = sanitized;
@@ -347,7 +361,7 @@ class PaymentService {
   }
 
   /// Reload all payments visible to the current user (preserving pending offline receipts).
-  Future<void> refresh() async {
+  Future<void> refresh({bool includeChannels = false}) async {
     await _loadFromCache();
     if (!AuthSessionService.instance.canAccessPayments) {
       _payments.clear();
@@ -357,7 +371,9 @@ class PaymentService {
     final client = SupabaseService.instance.client;
     if (client == null || SupabaseService.instance.currentUser == null) return;
     if (!ConnectivityService.instance.isOnline) return;
-    unawaited(fetchPaymentChannels());
+    if (includeChannels) {
+      unawaited(fetchPaymentChannels());
+    }
     try {
       final res = await client
           .from('monthly_payments')
@@ -481,7 +497,12 @@ class PaymentService {
     final newStatus = newRow['status']?.toString();
     final parentId = newRow['parent_id']?.toString();
 
-    _scheduleRefresh();
+    final recentMutation = _lastLocalMutationAt != null &&
+        DateTime.now().difference(_lastLocalMutationAt!) <
+            const Duration(seconds: 3);
+    if (!recentMutation) {
+      _scheduleRefresh();
+    }
 
     if (oldStatus == newStatus &&
         payload.eventType == PostgresChangeEvent.update) {
@@ -541,6 +562,40 @@ class PaymentService {
     }
   }
 
+  /// Superadmin updates a student's billing start date & sponsorship tier.
+  Future<void> updateStudentSponsorship({
+    required Student student,
+    required String sponsorshipType,
+    double? monthlyTuitionAmount,
+    double? sponsoredDiscountAmount,
+    DateTime? enrollmentDate,
+  }) async {
+    _requireSuperAdmin();
+    if (!ConnectivityService.instance.isOnline &&
+        !await ConnectivityService.instance.checkNow()) {
+      throw const OfflineActionException();
+    }
+    final client = SupabaseService.instance.client;
+    if (client == null) throw Exception('Not connected to the server.');
+    final cleanSponsor = Student.normalizeSponsorshipType(sponsorshipType);
+    final nextEnrollment = enrollmentDate ?? student.enrollmentDate;
+    final nextTuition = monthlyTuitionAmount ?? student.monthlyTuitionAmount;
+    final nextDiscount = cleanSponsor == 'full'
+        ? nextTuition
+        : (cleanSponsor == 'partial'
+            ? (sponsoredDiscountAmount ?? student.sponsoredDiscountAmount)
+            : 0.0);
+
+    await client.from('students').update({
+      'enrollment_date': nextEnrollment.toIso8601String().substring(0, 10),
+      'sponsorship_type': cleanSponsor,
+      'monthly_tuition_amount': nextTuition,
+      'sponsored_discount_amount': nextDiscount,
+    }).eq('id', student.id);
+
+    await StudentService.instance.fetchStudentsFromCloud();
+  }
+
   /// Superadmin issues a monthly tuition fee invoice for a student (online required).
   Future<MonthlyPayment?> createPaymentInvoice({
     required String studentId,
@@ -552,6 +607,15 @@ class PaymentService {
     required double amount,
     required DateTime dueDate,
     required DateTime feeStartDate,
+    String calendarType = 'gregorian',
+    String? ethiopianMonthLabel,
+    String sponsorshipType = 'none',
+    double? baseAmount,
+    double sponsorshipAmount = 0.0,
+    double registrationFee = 0.0,
+    String feeType = 'monthly',
+    DateTime? studentEnrollmentDate,
+    bool syncStudentBilling = false,
   }) async {
     _requireSuperAdmin();
     if (!ConnectivityService.instance.isOnline &&
@@ -566,6 +630,14 @@ class PaymentService {
     if (amount <= 0) {
       throw Exception('Fee amount must be greater than zero.');
     }
+
+    final cleanCal = calendarType.toLowerCase() == 'ethiopian'
+        ? 'ethiopian'
+        : 'gregorian';
+    final cleanSponsor = Student.normalizeSponsorshipType(sponsorshipType);
+    final effectiveBase = baseAmount ?? (amount + sponsorshipAmount);
+
+    _markLocalMutation();
     final res = await client
         .from('monthly_payments')
         .insert({
@@ -576,6 +648,15 @@ class PaymentService {
           'due_date': dueDate.toIso8601String().substring(0, 10),
           'fee_start_date': feeStartDate.toIso8601String().substring(0, 10),
           'status': 'pending',
+          'calendar_type': cleanCal,
+          if (ethiopianMonthLabel != null &&
+              ethiopianMonthLabel.trim().isNotEmpty)
+            'ethiopian_month_label': ethiopianMonthLabel.trim(),
+          'sponsorship_type': cleanSponsor,
+          'base_amount': effectiveBase,
+          'sponsorship_amount': sponsorshipAmount,
+          'registration_fee': registrationFee,
+          'fee_type': feeType,
         })
         .select(_selectColumns)
         .single();
@@ -585,33 +666,53 @@ class PaymentService {
     _emit();
     await _saveToCache();
 
+    if (syncStudentBilling) {
+      unawaited(() async {
+        try {
+          await client.from('students').update({
+            if (studentEnrollmentDate != null)
+              'enrollment_date':
+                  studentEnrollmentDate.toIso8601String().substring(0, 10),
+            'sponsorship_type': cleanSponsor,
+            'monthly_tuition_amount': effectiveBase > 0 ? effectiveBase : amount,
+            'sponsored_discount_amount': sponsorshipAmount,
+          }).eq('id', studentId);
+          await StudentService.instance.fetchStudentsFromCloud();
+        } catch (e) {
+          debugPrint('[PaymentService] Student billing sync note: $e');
+        }
+      }());
+    }
+
     // Single Source of Truth: inserting into public.notifications triggers the
     // Supabase DB Webhook -> send-push-notification Edge Function once.
-    try {
-      await client.from('notifications').insert({
-        'user_id': parentId,
-        'title': 'Monthly Tuition Fee Due 💳',
-        'body':
-            'Tuition for $month (${amount.toStringAsFixed(0)} ETB) starting on ${feeStartDate.toLocal().toString().substring(0, 10)} has been issued for $studentName.',
-        'type': 'payment_reminder',
-        'data': {
-          'payment_id': payment.id,
-          'student_id': studentId,
-          'month': month,
-          'fee_start_date': feeStartDate.toIso8601String().substring(0, 10),
-          'template_key': 'monthly_tuition_due',
-          'params': {
-            'student_name': studentName,
+    unawaited(() async {
+      try {
+        await client.from('notifications').insert({
+          'user_id': parentId,
+          'title': 'Monthly Tuition Fee Due 💳',
+          'body':
+              'Tuition for $month (${amount.toStringAsFixed(0)} ETB) starting on ${feeStartDate.toLocal().toString().substring(0, 10)} has been issued for $studentName.',
+          'type': 'payment_reminder',
+          'data': {
+            'payment_id': payment.id,
+            'student_id': studentId,
             'month': month,
-            'amount': amount.toStringAsFixed(0),
-            'fee_start_date':
-                feeStartDate.toLocal().toString().substring(0, 10),
+            'fee_start_date': feeStartDate.toIso8601String().substring(0, 10),
+            'template_key': 'monthly_tuition_due',
+            'params': {
+              'student_name': studentName,
+              'month': month,
+              'amount': amount.toStringAsFixed(0),
+              'fee_start_date':
+                  feeStartDate.toLocal().toString().substring(0, 10),
+            },
           },
-        },
-      });
-    } catch (e) {
-      debugPrint('[PaymentService] Notification log error: $e');
-    }
+        });
+      } catch (e) {
+        debugPrint('[PaymentService] Notification log error: $e');
+      }
+    }());
 
     return payment;
   }
@@ -681,25 +782,11 @@ class PaymentService {
       String? stagedPath,
     }) async {
       if (idx != -1 && existing != null) {
-        _payments[idx] = MonthlyPayment(
-          id: existing.id,
-          parentId: existing.parentId,
-          parentName: existing.parentName,
-          parentEmail: existing.parentEmail,
-          studentId: existing.studentId,
-          studentName: existing.studentName,
-          month: existing.month,
-          amount: existing.amount,
-          dueDate: existing.dueDate,
-          feeStartDate: existing.feeStartDate,
+        _payments[idx] = existing.copyWith(
           status: 'submitted',
           receiptUrl: resolvedReceiptUrl,
-          receiptLocalMock: existing.receiptLocalMock,
           rejectionReason: null,
           submittedAt: now,
-          reviewedAt: existing.reviewedAt,
-          reviewedBy: existing.reviewedBy,
-          verifiedByName: existing.verifiedByName,
           notes: cleanNote,
         );
         _emit();
@@ -781,52 +868,71 @@ class PaymentService {
   }) async {
     final client = SupabaseService.instance.client;
     if (client == null) throw Exception('Not connected to the server.');
-    final matching = _payments.where((p) => p.id == paymentId);
-    final existing = matching.isNotEmpty ? matching.first : null;
+    final idx = _payments.indexWhere((p) => p.id == paymentId);
+    final existing = idx != -1 ? _payments[idx] : null;
+    final submittedAt = DateTime.now();
+    final cleanNote = (customNote == null || customNote.isEmpty)
+        ? 'Receipt uploaded by parent. Awaiting superadmin verification.'
+        : customNote;
+
+    _markLocalMutation();
     await client.from('monthly_payments').update({
       'status': 'submitted',
       'receipt_url': receiptUrl,
-      'submitted_at': DateTime.now().toUtc().toIso8601String(),
-      'notes': (customNote == null || customNote.isEmpty)
-          ? 'Receipt uploaded by parent. Awaiting superadmin verification.'
-          : customNote,
+      'submitted_at': submittedAt.toUtc().toIso8601String(),
+      'notes': cleanNote,
       'rejection_reason': null,
     }).eq('id', paymentId);
-    await refresh();
 
-    try {
-      final superRows = await client
-          .from('profiles')
-          .select('id')
-          .eq('role', 'superadmin')
-          .or('is_suspended.is.null,is_suspended.eq.false');
-      if (superRows is List && superRows.isNotEmpty) {
-        final superIds = superRows
-            .map((r) => r['id']?.toString() ?? '')
-            .where((id) => id.isNotEmpty)
-            .toList();
-        if (superIds.isNotEmpty) {
-          await PushNotificationService.instance.dispatchPushToUsers(
-            userIds: superIds,
-            title: 'Payment Receipt Submitted',
-            body: existing != null
-                ? '${existing.parentName} uploaded a tuition receipt for ${existing.month}.'
-                : 'A parent uploaded a tuition receipt for verification.',
-            type: 'payment_approval',
-            data: {
-              'payment_id': paymentId,
-              'template_key': 'payment_receipt_submitted',
-              'params': {
-                'parent_name': existing?.parentName ?? '',
-                'month': existing?.month ?? '',
-              },
-            },
-          );
-        }
-      }
-    } catch (e) {
-      debugPrint('[PaymentService] Superadmin receipt notification note: $e');
+    if (idx != -1 && existing != null) {
+      _payments[idx] = existing.copyWith(
+        status: 'submitted',
+        receiptUrl: receiptUrl,
+        submittedAt: submittedAt,
+        notes: cleanNote,
+        rejectionReason: null,
+      );
+      _emit();
+      await _saveToCache();
+    } else {
+      await refresh();
     }
+
+    unawaited(() async {
+      try {
+        final superRows = await client
+            .from('profiles')
+            .select('id')
+            .eq('role', 'superadmin')
+            .or('is_suspended.is.null,is_suspended.eq.false');
+        if (superRows is List && superRows.isNotEmpty) {
+          final superIds = superRows
+              .map((r) => r['id']?.toString() ?? '')
+              .where((id) => id.isNotEmpty)
+              .toList();
+          if (superIds.isNotEmpty) {
+            await PushNotificationService.instance.dispatchPushToUsers(
+              userIds: superIds,
+              title: 'Payment Receipt Submitted',
+              body: existing != null
+                  ? '${existing.parentName} uploaded a tuition receipt for ${existing.month}.'
+                  : 'A parent uploaded a tuition receipt for verification.',
+              type: 'payment_approval',
+              data: {
+                'payment_id': paymentId,
+                'template_key': 'payment_receipt_submitted',
+                'params': {
+                  'parent_name': existing?.parentName ?? '',
+                  'month': existing?.month ?? '',
+                },
+              },
+            );
+          }
+        }
+      } catch (e) {
+        debugPrint('[PaymentService] Superadmin receipt notification note: $e');
+      }
+    }());
   }
 
   Future<void> _updatePaymentReviewRow(
@@ -868,21 +974,50 @@ class PaymentService {
     }
     final client = SupabaseService.instance.client;
     if (client == null) throw Exception('Not connected to the server.');
-    final matching = _payments.where((p) => p.id == paymentId);
-    final existing = matching.isNotEmpty ? matching.first : null;
+    final idx = _payments.indexWhere((p) => p.id == paymentId);
+    final existing = idx != -1 ? _payments[idx] : null;
     final reviewerId = AuthSessionService.instance.userId;
     final reviewerName = _resolveReviewerDisplayName(adminName);
     if (reviewerId.isNotEmpty && reviewerName.isNotEmpty) {
       _reviewerNamesById[reviewerId] = reviewerName;
     }
+    final reviewedAt = DateTime.now();
+    _markLocalMutation();
     await _updatePaymentReviewRow(client, paymentId, {
       'status': 'approved',
-      'reviewed_at': DateTime.now().toUtc().toIso8601String(),
+      'reviewed_at': reviewedAt.toUtc().toIso8601String(),
       'reviewed_by': reviewerId.isEmpty ? null : reviewerId,
       if (reviewerName.isNotEmpty) 'verified_by_name': reviewerName,
       'rejection_reason': null,
     });
-    await refresh();
+
+    if (idx != -1 && existing != null) {
+      _payments[idx] = existing.copyWith(
+        status: 'approved',
+        reviewedAt: reviewedAt,
+        reviewedBy: reviewerId.isEmpty ? null : reviewerId,
+        verifiedByName: reviewerName.isNotEmpty ? reviewerName : null,
+        rejectionReason: null,
+      );
+      _emit();
+      await _saveToCache();
+    } else {
+      await refresh();
+    }
+
+    if (existing != null && existing.registrationFee > 0) {
+      unawaited(() async {
+        try {
+          await client
+              .from('students')
+              .update({'registration_fee_paid': true})
+              .eq('id', existing.studentId);
+          await StudentService.instance.fetchStudentsFromCloud();
+        } catch (e) {
+          debugPrint('[PaymentService] registration_fee_paid sync note: $e');
+        }
+      }());
+    }
 
     if (existing != null && existing.parentId.isNotEmpty) {
       PushNotificationService.instance.dispatchPushToUsers(
@@ -916,21 +1051,36 @@ class PaymentService {
     }
     final client = SupabaseService.instance.client;
     if (client == null) throw Exception('Not connected to the server.');
-    final matching = _payments.where((p) => p.id == paymentId);
-    final existing = matching.isNotEmpty ? matching.first : null;
+    final idx = _payments.indexWhere((p) => p.id == paymentId);
+    final existing = idx != -1 ? _payments[idx] : null;
     final reviewerId = AuthSessionService.instance.userId;
     final reviewerName = _resolveReviewerDisplayName(adminName);
     if (reviewerId.isNotEmpty && reviewerName.isNotEmpty) {
       _reviewerNamesById[reviewerId] = reviewerName;
     }
+    final reviewedAt = DateTime.now();
+    _markLocalMutation();
     await _updatePaymentReviewRow(client, paymentId, {
       'status': 'rejected',
       'rejection_reason': reason,
-      'reviewed_at': DateTime.now().toUtc().toIso8601String(),
+      'reviewed_at': reviewedAt.toUtc().toIso8601String(),
       'reviewed_by': reviewerId.isEmpty ? null : reviewerId,
       if (reviewerName.isNotEmpty) 'verified_by_name': reviewerName,
     });
-    await refresh();
+
+    if (idx != -1 && existing != null) {
+      _payments[idx] = existing.copyWith(
+        status: 'rejected',
+        rejectionReason: reason,
+        reviewedAt: reviewedAt,
+        reviewedBy: reviewerId.isEmpty ? null : reviewerId,
+        verifiedByName: reviewerName.isNotEmpty ? reviewerName : null,
+      );
+      _emit();
+      await _saveToCache();
+    } else {
+      await refresh();
+    }
 
     if (existing != null && existing.parentId.isNotEmpty) {
       PushNotificationService.instance.dispatchPushToUsers(
@@ -997,11 +1147,17 @@ class PaymentService {
     }
     final client = SupabaseService.instance.client;
     if (client != null && payment.isPending) {
+      _markLocalMutation();
       await client
           .from('monthly_payments')
           .update({'status': 'overdue'})
           .eq('id', payment.id);
-      await refresh();
+      final idx = _payments.indexWhere((p) => p.id == payment.id);
+      if (idx != -1) {
+        _payments[idx] = _payments[idx].copyWith(status: 'overdue');
+        _emit();
+        await _saveToCache();
+      }
     }
     final params = <String, dynamic>{
       'student_name': payment.studentName,

@@ -18,6 +18,7 @@ import '../../../core/services/push_notification_service.dart';
 import '../../../core/services/storage_service.dart';
 import '../../../core/services/student_service.dart';
 import '../../../core/services/supabase_service.dart';
+import '../../../core/services/teacher_attendance_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../widgets/offline_status_banner.dart';
@@ -345,6 +346,7 @@ class _SettingsTabState extends State<SettingsTab> {
         HomeworkService.instance.clearOnLogout(),
         AbsenceService.instance.clearOnLogout(),
         MessagingService.instance.clearOnLogout(),
+        TeacherAttendanceService.instance.clearOnLogout(),
       ]);
       if (uid.isNotEmpty) {
         await LocalStorageService.instance.clearUserCaches(uid);
@@ -501,15 +503,18 @@ class _SettingsTabState extends State<SettingsTab> {
                                             label: roleLabel,
                                             color: roleColor,
                                           ),
-                                          if (isTeacher &&
-                                              AuthSessionService.instance
-                                                  .assignedHalaqahId.isNotEmpty)
-                                            ProStatusPill(
-                                              label: AuthSessionService.instance
-                                                  .assignedHalaqahName,
-                                              icon: Icons.auto_stories_rounded,
-                                              color: p.primary,
-                                            ),
+                                          if (isTeacher)
+                                            for (final cls in AuthSessionService
+                                                .instance.assignedHalaqahs)
+                                              ProStatusPill(
+                                                label: cls['name'] ?? '',
+                                                icon: cls['shift'] == 'afternoon'
+                                                    ? Icons.wb_twilight_rounded
+                                                    : Icons.auto_stories_rounded,
+                                                color: cls['shift'] == 'afternoon'
+                                                    ? p.gold
+                                                    : p.primary,
+                                              ),
                                         ],
                                       ),
                                     ],

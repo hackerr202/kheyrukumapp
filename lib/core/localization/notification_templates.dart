@@ -151,6 +151,12 @@ class NotificationTemplates {
     final msgBody = p('body');
     final duration = p('duration', '0');
     final fileName = p('file_name', lang == 'ar' ? 'مستند' : (lang == 'am' ? 'ሰነድ' : 'Document'));
+    final teacherName = p('teacher_name', lang == 'ar' ? 'المعلم' : (lang == 'am' ? 'መምህር' : 'Teacher'));
+    final shift = p('shift', 'morning');
+    final shiftLabel = shift == 'afternoon'
+        ? (lang == 'ar' ? 'المسائية' : (lang == 'am' ? 'ከሰዓት' : 'afternoon'))
+        : (lang == 'ar' ? 'الصباحية' : (lang == 'am' ? 'ጠዋት' : 'morning'));
+    final checkInTime = p('time');
     final actor = p('actor_name', lang == 'ar' ? 'مستخدم' : (lang == 'am' ? 'ተጠቃሚ' : 'A user'));
 
     switch (templateKey) {
@@ -284,6 +290,7 @@ class NotificationTemplates {
             ),
         };
 
+      case 'payment_overdue_admin':
       case 'overdue_tuition_admin_alert':
         return switch (lang) {
           'ar' => (
@@ -298,6 +305,38 @@ class NotificationTemplates {
               title: 'Overdue Tuition Alert ⚠️',
               body:
                   'Payment for student $student (Parent: $parent) is past due date for $month.',
+            ),
+        };
+
+      case 'teacher_attendance_submitted':
+        return switch (lang) {
+          'ar' => (
+              title: 'تسجيل حضور معلم بانتظار الاعتماد 📋',
+              body: 'سجّل $teacherName حضوره ($shiftLabel) الساعة $checkInTime.',
+            ),
+          'am' => (
+              title: 'የመምህር ክትትል ማረጋገጫ ይጠብቃል 📋',
+              body: '$teacherName ($shiftLabel) በ$checkInTime ክትትል አስመዝግበዋል።',
+            ),
+          _ => (
+              title: 'Teacher Check-In Awaiting Approval 📋',
+              body: '$teacherName checked in for the $shift shift at $checkInTime.',
+            ),
+        };
+
+      case 'teacher_attendance_reviewed':
+        return switch (lang) {
+          'ar' => (
+              title: 'تمت مراجعة حضورك ✓',
+              body: 'تم تحديث حضورك ليوم $date ($shiftLabel) إلى: $status.',
+            ),
+          'am' => (
+              title: 'የክትትል ሁኔታዎ ታይቷል ✓',
+              body: 'የ$date ($shiftLabel) ክትትልዎ $status ተብሎ ተረጋግጧል።',
+            ),
+          _ => (
+              title: 'Attendance Status Updated ✓',
+              body: 'Your $shift shift attendance on $date was marked as $status.',
             ),
         };
 
@@ -450,11 +489,11 @@ class NotificationTemplates {
         return switch (lang) {
           'ar' => (
               title: 'تم تسجيل طالب جديد 🎓',
-              body: 'تم تسجيل $student في حلقة $halaqah وربطه بحسابك.',
+              body: 'تم تسجيل $student في فصل $halaqah وربطه بحسابك.',
             ),
           'am' => (
               title: 'አዲስ ተማሪ ተመዝግቧል 🎓',
-              body: '$student በ$halaqah ሐለቃ ተመዝግቦ ከመለያዎ ጋር ተገናኝቷል።',
+              body: '$student በ$halaqah ክፍል ተመዝግቦ ከመለያዎ ጋር ተገናኝቷል።',
             ),
           _ => (
               title: 'New Student Enrolled 🎓',

@@ -341,11 +341,14 @@ class HomeworkService {
                   AuthSessionService.instance.isTeacher) {
                 final assignMatches =
                     _assignments.where((a) => a.id == assignmentId);
+                final teacherClasses = AuthSessionService.instance.assignedHalaqahs;
                 final isMyAssignment = assignMatches.isNotEmpty &&
                     (assignMatches.first.teacherId ==
                             AuthSessionService.instance.userId ||
                         assignMatches.first.halaqahId ==
-                            AuthSessionService.instance.assignedHalaqahId);
+                            AuthSessionService.instance.assignedHalaqahId ||
+                        teacherClasses.any(
+                            (c) => c['id'] == assignMatches.first.halaqahId));
                 if (isMyAssignment) {
                   PushNotificationService.instance.showNotification(
                     title: 'Homework Practiced at Home',
@@ -459,7 +462,7 @@ class HomeworkService {
 
     if (!_isValidUuid(resolvedHalaqahId)) {
       throw Exception(
-          'Could not resolve a valid Study Circle ID for "$halaqahName".');
+          'Could not resolve a valid Class ID for "$halaqahName".');
     }
 
     String resolvedTeacherId = teacherId;

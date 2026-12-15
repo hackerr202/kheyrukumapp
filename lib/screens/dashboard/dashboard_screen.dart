@@ -20,6 +20,7 @@ import '../../core/services/prayer_reminder_service.dart';
 import '../../core/services/push_notification_service.dart';
 import '../../core/services/student_service.dart';
 import '../../core/services/supabase_service.dart';
+import '../../core/services/teacher_attendance_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/hijri_date_helper.dart';
@@ -29,6 +30,8 @@ import '../../widgets/kheyrukum_nav_bar.dart';
 import '../../widgets/offline_status_banner.dart';
 import '../../widgets/pro_ui_kit.dart';
 import '../announcements/announcements_sheet.dart';
+import '../attendance/admin_teacher_attendance_screen.dart';
+import '../attendance/teacher_attendance_tab.dart';
 import '../payments/payments_screen.dart';
 import '../settings/settings_sheet.dart';
 import 'tabs/home_tab.dart';
@@ -216,6 +219,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         AbsenceService.instance.refreshAll(),
         MessagingService.instance.refreshAndSubscribe(),
         PaymentService.instance.refreshAndSubscribe(),
+        TeacherAttendanceService.instance.refreshAndSubscribe(),
       ]);
       _recomputeUnreadMessages();
       return;
@@ -249,6 +253,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       AbsenceService.instance.refreshAll(),
       MessagingService.instance.refreshAndSubscribe(),
       PaymentService.instance.refreshAndSubscribe(),
+      TeacherAttendanceService.instance.refreshAndSubscribe(),
       PushNotificationService.instance.registerDeviceToken(),
     ]);
     _recomputeUnreadMessages();
@@ -270,14 +275,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
         data['conversation_id']?.toString().isNotEmpty == true;
     int targetTab = _currentTabIndex;
     final isSuperAdmin = AuthSessionService.instance.isSuperAdmin;
+    final isTeacher = AuthSessionService.instance.isTeacher;
+    final isParent = AuthSessionService.instance.isParent;
     if (type == 'message' || hasConversation) {
       targetTab = 2;
     } else if (type.startsWith('homework')) {
       targetTab = isSuperAdmin ? 4 : 3;
+    } else if (type.startsWith('teacher_attendance')) {
+      if (isTeacher) {
+        targetTab = 4;
+      } else if (AuthSessionService.instance.isAdmin) {
+        final nav = AppRoutes.navigatorKey.currentState;
+        nav?.push(
+          MaterialPageRoute(
+            builder: (_) => const AdminTeacherAttendanceScreen(),
+          ),
+        );
+        return;
+      }
     } else if (type == 'attendance' || type.startsWith('absence')) {
       targetTab = 1;
     } else if (type.startsWith('payment')) {
-      targetTab = isSuperAdmin ? 3 : 4;
+      targetTab = isSuperAdmin ? 3 : (isParent ? 4 : 0);
     } else if (type == 'announcement' || type == 'broadcast') {
       targetTab = 0;
     }
@@ -321,6 +340,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       MessagesTab(newChatTrigger: _messagesNewChatTrigger);
   final Widget _homeworkTab = const HomeworkTab();
   final Widget _paymentsTab = const PaymentsScreen(embedded: true);
+  final Widget _teacherAttendanceTab = const TeacherAttendanceTab();
   final Widget _moreTab = const MoreTab();
 
   @override
@@ -340,6 +360,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 userName.isNotEmpty ? userName : loc.administratorTitle;
             final isSuperAdmin = currentRole == 'superadmin';
             final isAdmin = currentRole == 'admin' || isSuperAdmin;
+            final isTeacher = currentRole == 'teacher';
+            final isParent = currentRole == 'parent';
             final roleLabel = isSuperAdmin
                 ? loc.roleSuperadmin
                 : (isAdmin
@@ -355,13 +377,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
             String? pageTitle;
             if (_currentTabIndex == 1) {
-              pageTitle = loc.studentRoster;
+              pageTitle = loc.navCircles;
             } else if (_currentTabIndex == 2) {
               pageTitle = loc.navMessages;
             } else if (_currentTabIndex == 3) {
               pageTitle = isSuperAdmin ? loc.navPayments : loc.navHomework;
             } else if (_currentTabIndex == 4) {
-              pageTitle = loc.navMore;
+              pageTitle = isParent
+                  ? loc.navPayments
+                  : (isTeacher ? loc.navAttendance : loc.navMore);
             }
 
             return Scaffold(
@@ -613,7 +637,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           _studentsTab,
                           _messagesTab,
                           isSuperAdmin ? _paymentsTab : _homeworkTab,
-                          _moreTab,
+                          isParent
+                              ? _paymentsTab
+                              : (isTeacher ? _teacherAttendanceTab : _moreTab),
                         ],
                       ),
                     ),
@@ -707,11 +733,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                           Icons.assignment_turned_in_rounded,
                                       label: loc.navHomework,
                                     ),
-                              KheyrukumNavItem(
-                                icon: Icons.grid_view_outlined,
-                                activeIcon: Icons.grid_view_rounded,
-                                label: loc.navMore,
-                              ),
+                              isParent
+                                  ? KheyrukumNavItem(
+                                      icon: Icons.payments_outlined,
+                                      activeIcon: Icons.payments_rounded,
+                                      label: loc.navPayments,
+                                    )
+                                  : (isTeacher
+                                      ? KheyrukumNavItem(
+                                          icon: Icons.fact_check_outlined,
+                                          activeIcon: Icons.fact_check_rounded,
+                                          label: loc.navAttendance,
+                                        )
+                                      : KheyrukumNavItem(
+                                          icon: Icons.grid_view_outlined,
+                                          activeIcon: Icons.grid_view_rounded,
+                                          label: loc.navMore,
+                                        )),
                             ];
                             return KheyrukumNavBar(
                               selectedIndex: _currentTabIndex,

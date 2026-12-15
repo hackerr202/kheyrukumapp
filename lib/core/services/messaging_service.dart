@@ -1693,7 +1693,7 @@ class MessagingService {
       throw Exception(
         targetRole == 'admin'
             ? 'No active Center Director account is available right now.'
-            : 'No Ustaz is currently assigned to your child\'s study circle.',
+            : 'No Ustaz is currently assigned to your child\'s class.',
       );
     }
 

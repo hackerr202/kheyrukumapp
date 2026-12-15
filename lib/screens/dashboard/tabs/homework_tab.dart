@@ -6,9 +6,11 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import '../../../core/localization/app_localizations.dart';
+import '../../../core/models/halaqah.dart';
 import '../../../core/models/homework.dart';
 import '../../../core/models/student.dart';
 import '../../../core/services/auth_session_service.dart';
+import '../../../core/services/halaqah_service.dart';
 import '../../../core/services/homework_service.dart';
 import '../../../core/services/offline_sync_service.dart';
 import '../../../core/services/storage_service.dart';
@@ -148,198 +150,313 @@ class _HomeworkTabState extends State<HomeworkTab> {
   // ===========================================================================
   Widget _buildTeacherView(BuildContext context, AppPalette p) {
     final loc = AppLocalizations.of(context);
-    final assignedHalaqah = AuthSessionService.instance.assignedHalaqahName;
+    final teacherId = AuthSessionService.instance.userId;
 
-    return StreamBuilder<List<HomeworkAssignment>>(
-      stream: HomeworkService.instance.assignmentsStream,
-      initialData: HomeworkService.instance.allAssignments,
-      builder: (context, assignSnap) {
-        return StreamBuilder<List<HomeworkSubmission>>(
-          stream: HomeworkService.instance.submissionsStream,
-          initialData: HomeworkService.instance.allSubmissions,
-          builder: (context, subSnap) {
-            final assignments = HomeworkService.instance
-                .getAssignmentsForHalaqah(assignedHalaqah);
-            final allSubmissions =
-                subSnap.data ?? HomeworkService.instance.allSubmissions;
-            if ((assignSnap.connectionState == ConnectionState.waiting ||
-                    subSnap.connectionState == ConnectionState.waiting) &&
-                assignments.isEmpty &&
-                allSubmissions.isEmpty) {
-              return const ProCardListSkeleton();
+    return ValueListenableBuilder<List<Halaqah>>(
+      valueListenable: HalaqahService.instance.halaqahsNotifier,
+      builder: (context, _, __) {
+        return ValueListenableBuilder<String?>(
+          valueListenable: AuthSessionService.instance.selectedHalaqahIdNotifier,
+          builder: (context, selectedHalaqahId, __) {
+            final myClasses =
+                HalaqahService.instance.getHalaqahsForTeacher(teacherId);
+            Halaqah? activeClass;
+            if (myClasses.isNotEmpty) {
+              activeClass = myClasses.firstWhere(
+                (c) => c.id == selectedHalaqahId,
+                orElse: () => myClasses.first,
+              );
             }
+            final assignedHalaqah = activeClass?.name ??
+                AuthSessionService.instance.assignedHalaqahName;
+            final assignedHalaqahId = activeClass?.id ??
+                AuthSessionService.instance.assignedHalaqahId;
 
-            final submissionsByAssignment = <String, List<HomeworkSubmission>>{};
-            for (final sub in allSubmissions) {
-              (submissionsByAssignment[sub.assignmentId] ??= []).add(sub);
-            }
-            final halaqahStudentCounts = <String, int>{};
+            return StreamBuilder<List<HomeworkAssignment>>(
+              stream: HomeworkService.instance.assignmentsStream,
+              initialData: HomeworkService.instance.allAssignments,
+              builder: (context, assignSnap) {
+                return StreamBuilder<List<HomeworkSubmission>>(
+                  stream: HomeworkService.instance.submissionsStream,
+                  initialData: HomeworkService.instance.allSubmissions,
+                  builder: (context, subSnap) {
+                    final assignments = HomeworkService.instance
+                        .getAssignmentsForHalaqah(
+                          assignedHalaqah,
+                          halaqahId: assignedHalaqahId,
+                        );
+                    final allSubmissions =
+                        subSnap.data ?? HomeworkService.instance.allSubmissions;
+                    if ((assignSnap.connectionState ==
+                                ConnectionState.waiting ||
+                            subSnap.connectionState ==
+                                ConnectionState.waiting) &&
+                        assignments.isEmpty &&
+                        allSubmissions.isEmpty) {
+                      return const ProCardListSkeleton();
+                    }
 
-            final teacherReviewedCount = assignments
-                .where((a) => (submissionsByAssignment[a.id] ?? const [])
-                    .any((s) => s.isReviewed))
-                .length;
-            final teacherPendingCount =
-                assignments.length - teacherReviewedCount;
+                    final submissionsByAssignment =
+                        <String, List<HomeworkSubmission>>{};
+                    for (final sub in allSubmissions) {
+                      (submissionsByAssignment[sub.assignmentId] ??= [])
+                          .add(sub);
+                    }
+                    final halaqahStudentCounts = <String, int>{};
 
-            final filtered = assignments.where((a) {
-              if (_teacherFilter == 'active') return !a.isOverdue;
-              if (_teacherFilter == 'overdue') return a.isOverdue;
-              return true;
-            }).toList();
+                    final teacherReviewedCount = assignments
+                        .where((a) =>
+                            (submissionsByAssignment[a.id] ?? const [])
+                                .any((s) => s.isReviewed))
+                        .length;
+                    final teacherPendingCount =
+                        assignments.length - teacherReviewedCount;
 
-            return RefreshIndicator(
-              color: p.primary,
-              onRefresh: _handleRefresh,
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ProHeroCard(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            loc.tajweedAndRecitationHeader,
-                                            style: const TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: 1.0,
-                                              color: AppColors.goldWarm,
+                    final filtered = assignments.where((a) {
+                      if (_teacherFilter == 'active') return !a.isOverdue;
+                      if (_teacherFilter == 'overdue') return a.isOverdue;
+                      return true;
+                    }).toList();
+
+                    return RefreshIndicator(
+                      color: p.primary,
+                      onRefresh: _handleRefresh,
+                      child: CustomScrollView(
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
+                        slivers: [
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                            sliver: SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  ProHeroCard(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    loc.tajweedAndRecitationHeader,
+                                                    style: const TextStyle(
+                                                      fontSize: 10.5,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      letterSpacing: 1.0,
+                                                      color: AppColors.goldWarm,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 3),
+                                                  Text(
+                                                    assignedHalaqah,
+                                                    style: const TextStyle(
+                                                      fontSize: 18,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: Colors.white,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    loc.assignSurahGoalsHint,
+                                                    style: TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: Colors.white
+                                                          .withOpacity(0.78),
+                                                      height: 1.35,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            assignedHalaqah,
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.white,
+                                            const SizedBox(width: 8),
+                                            ElevatedButton.icon(
+                                              onPressed: () =>
+                                                  _showCreateAssignmentDialog(
+                                                context,
+                                                assignedHalaqah,
+                                                halaqahId: assignedHalaqahId,
+                                              ),
+                                              icon: const Icon(
+                                                Icons.add_rounded,
+                                                size: 17,
+                                              ),
+                                              label: Text(loc.assignHomework),
+                                              style: ElevatedButton.styleFrom(
+                                                backgroundColor:
+                                                    AppColors.goldWarm,
+                                                foregroundColor:
+                                                    const Color(0xFF102322),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 12,
+                                                  vertical: 10,
+                                                ),
+                                              ),
                                             ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            loc.assignSurahGoalsHint,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color:
-                                                  Colors.white.withOpacity(0.78),
-                                              height: 1.35,
+                                          ],
+                                        ),
+                                        if (myClasses.length > 1) ...[
+                                          const SizedBox(height: 12),
+                                          SingleChildScrollView(
+                                            scrollDirection: Axis.horizontal,
+                                            child: Row(
+                                              children: myClasses.map((c) {
+                                                final isSel =
+                                                    c.id == assignedHalaqahId;
+                                                final shiftTag = c.isAfternoon
+                                                    ? loc.translate(
+                                                        'afternoonShiftLabel')
+                                                    : loc.translate(
+                                                        'morningShiftLabel');
+                                                return Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                          right: 8),
+                                                  child: ChoiceChip(
+                                                    label: Text(
+                                                      '${c.name} • $shiftTag',
+                                                      style: TextStyle(
+                                                        fontSize: 11.5,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: isSel
+                                                            ? const Color(
+                                                                0xFF102322)
+                                                            : Colors.white,
+                                                      ),
+                                                    ),
+                                                    selected: isSel,
+                                                    selectedColor:
+                                                        AppColors.goldWarm,
+                                                    backgroundColor: Colors
+                                                        .white
+                                                        .withOpacity(0.14),
+                                                    side: BorderSide(
+                                                      color: isSel
+                                                          ? AppColors.goldWarm
+                                                          : Colors.white
+                                                              .withOpacity(
+                                                                  0.25),
+                                                    ),
+                                                    showCheckmark: false,
+                                                    onSelected: (_) {
+                                                      HapticFeedback
+                                                          .selectionClick();
+                                                      AuthSessionService
+                                                          .instance
+                                                          .selectHalaqah(c.id);
+                                                    },
+                                                  ),
+                                                );
+                                              }).toList(),
                                             ),
                                           ),
                                         ],
-                                      ),
+                                        const SizedBox(height: 14),
+                                        _buildHomeworkSummaryStrip(
+                                          pending: teacherPendingCount,
+                                          reviewed: teacherReviewedCount,
+                                          total: assignments.length,
+                                          loc: loc,
+                                        ),
+                                      ],
                                     ),
-                                    const SizedBox(width: 8),
-                                    ElevatedButton.icon(
-                                      onPressed: () =>
-                                          _showCreateAssignmentDialog(
-                                              context, assignedHalaqah),
-                                      icon: const Icon(Icons.add_rounded,
-                                          size: 17),
-                                      label: Text(loc.assignHomework),
-                                      style: ElevatedButton.styleFrom(
-                                        backgroundColor: AppColors.goldWarm,
-                                        foregroundColor:
-                                            const Color(0xFF102322),
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 12, vertical: 10),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 14),
-                                _buildHomeworkSummaryStrip(
-                                  pending: teacherPendingCount,
-                                  reviewed: teacherReviewedCount,
-                                  total: assignments.length,
-                                  loc: loc,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 16),
+                                  ),
+                                  const SizedBox(height: 16),
 
-                          // Filter Chips
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: [
-                                _buildFilterChip(p, 'all',
-                                    '${loc.all} (${assignments.length})'),
-                                const SizedBox(width: 8),
-                                _buildFilterChip(p, 'active',
-                                    '${loc.activeLabel} (${assignments.where((a) => !a.isOverdue).length})'),
-                                const SizedBox(width: 8),
-                                _buildFilterChip(p, 'overdue',
-                                    '${loc.overdue} (${assignments.where((a) => a.isOverdue).length})'),
-                              ],
+                                  // Filter Chips
+                                  SingleChildScrollView(
+                                    scrollDirection: Axis.horizontal,
+                                    child: Row(
+                                      children: [
+                                        _buildFilterChip(p, 'all',
+                                            '${loc.all} (${assignments.length})'),
+                                        const SizedBox(width: 8),
+                                        _buildFilterChip(p, 'active',
+                                            '${loc.activeLabel} (${assignments.where((a) => !a.isOverdue).length})'),
+                                        const SizedBox(width: 8),
+                                        _buildFilterChip(p, 'overdue',
+                                            '${loc.overdue} (${assignments.where((a) => a.isOverdue).length})'),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 16),
+                          if (filtered.isEmpty)
+                            SliverPadding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 0, 20, 124),
+                              sliver: SliverToBoxAdapter(
+                                child: ProEmptyState(
+                                  icon: Icons.assignment_outlined,
+                                  title: loc.noHomeworkFoundTitle,
+                                  message: loc.tr('noHomeworkForCircleMsg', {
+                                    'circle': assignedHalaqah,
+                                    'action': loc.assignHomework,
+                                  }),
+                                  actionLabel:
+                                      loc.translate('assignFirstHomeworkAction'),
+                                  onAction: () => _showCreateAssignmentDialog(
+                                    context,
+                                    assignedHalaqah,
+                                    halaqahId: assignedHalaqahId,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            SliverPadding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(20, 0, 20, 124),
+                              sliver: SliverList.builder(
+                                itemCount: filtered.length,
+                                itemBuilder: (context, index) {
+                                  final a = filtered[index];
+                                  final countKey =
+                                      '${a.halaqahId ?? ''}|${a.halaqahName}';
+                                  final studentCount =
+                                      halaqahStudentCounts.putIfAbsent(
+                                    countKey,
+                                    () => StudentService.instance
+                                        .getStudentsForHalaqah(
+                                          a.halaqahName,
+                                          halaqahId: a.halaqahId,
+                                        )
+                                        .length,
+                                  );
+                                  return _buildTeacherAssignmentCard(
+                                    context,
+                                    a,
+                                    p,
+                                    preindexedSubmissions:
+                                        submissionsByAssignment[a.id] ??
+                                            const [],
+                                    halaqahStudentCount: studentCount,
+                                  );
+                                },
+                              ),
+                            ),
                         ],
                       ),
-                    ),
-                  ),
-                  if (filtered.isEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
-                      sliver: SliverToBoxAdapter(
-                        child: ProEmptyState(
-                          icon: Icons.assignment_outlined,
-                          title: loc.noHomeworkFoundTitle,
-                          message: loc.tr('noHomeworkForCircleMsg', {
-                            'circle': assignedHalaqah,
-                            'action': loc.assignHomework,
-                          }),
-                          actionLabel: loc.translate('assignFirstHomeworkAction'),
-                          onAction: () => _showCreateAssignmentDialog(
-                              context, assignedHalaqah),
-                        ),
-                      ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
-                      sliver: SliverList.builder(
-                        itemCount: filtered.length,
-                        itemBuilder: (context, index) {
-                          final a = filtered[index];
-                          final studentCount = halaqahStudentCounts.putIfAbsent(
-                            a.halaqahName,
-                            () => StudentService.instance
-                                .getStudentsForHalaqah(a.halaqahName)
-                                .length,
-                          );
-                          return _buildTeacherAssignmentCard(
-                            context,
-                            a,
-                            p,
-                            preindexedSubmissions:
-                                submissionsByAssignment[a.id] ?? const [],
-                            halaqahStudentCount: studentCount,
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
+                    );
+                  },
+                );
+              },
             );
           },
         );
@@ -533,8 +650,10 @@ class _HomeworkTabState extends State<HomeworkTab> {
       BuildContext context, HomeworkAssignment assignment) {
     final p = AppColors.of(context);
     final sheetLoc = AppLocalizations.of(context);
-    final classStudents = StudentService.instance
-        .getStudentsForHalaqah(assignment.halaqahName);
+    final classStudents = StudentService.instance.getStudentsForHalaqah(
+      assignment.halaqahName,
+      halaqahId: assignment.halaqahId,
+    );
 
     showModalBottomSheet<void>(
       context: context,
@@ -1959,10 +2078,12 @@ class _ReviewSubmissionDialogState extends State<_ReviewSubmissionDialog> {
 
 class _CreateAssignmentDialog extends StatefulWidget {
   final String assignedHalaqah;
+  final String? initialHalaqahId;
   final AppPalette palette;
 
   const _CreateAssignmentDialog({
     required this.assignedHalaqah,
+    this.initialHalaqahId,
     required this.palette,
   });
 
@@ -1982,6 +2103,27 @@ class _CreateAssignmentDialogState extends State<_CreateAssignmentDialog> {
   DateTime _dueDate = DateTime.now().add(const Duration(days: 3));
   bool _didInitLocalizedDefaults = false;
   bool _isSubmitting = false;
+  late List<Halaqah> _teacherClasses;
+  String? _selectedHalaqahId;
+
+  @override
+  void initState() {
+    super.initState();
+    _teacherClasses = HalaqahService.instance
+        .getHalaqahsForTeacher(AuthSessionService.instance.userId);
+    final preferredId = widget.initialHalaqahId ??
+        AuthSessionService.instance.selectedHalaqahIdNotifier.value;
+    if (_teacherClasses.isNotEmpty) {
+      if (preferredId != null &&
+          _teacherClasses.any((c) => c.id == preferredId)) {
+        _selectedHalaqahId = preferredId;
+      } else {
+        _selectedHalaqahId = _teacherClasses.first.id;
+      }
+    } else {
+      _selectedHalaqahId = preferredId;
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -2026,13 +2168,40 @@ class _CreateAssignmentDialogState extends State<_CreateAssignmentDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ProStatusPill(
-                label: loc.tr('circlePrefixLabel', {
-                  'circle': widget.assignedHalaqah,
-                }),
-                color: p.primary,
-                icon: Icons.school_rounded,
-              ),
+              if (_teacherClasses.length > 1)
+                DropdownButtonFormField<String>(
+                  value: _selectedHalaqahId,
+                  isExpanded: true,
+                  items: _teacherClasses.map((c) {
+                    final shiftLabel = c.isAfternoon
+                        ? loc.translate('afternoonShiftLabel')
+                        : loc.translate('morningShiftLabel');
+                    return DropdownMenuItem<String>(
+                      value: c.id,
+                      child: Text(
+                        '${c.name} ($shiftLabel)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: _isSubmitting
+                      ? null
+                      : (v) {
+                          if (v != null) setState(() => _selectedHalaqahId = v);
+                        },
+                  decoration: InputDecoration(
+                    labelText: loc.studyCircles,
+                    prefixIcon: const Icon(Icons.school_rounded, size: 20),
+                  ),
+                )
+              else
+                ProStatusPill(
+                  label: loc.tr('circlePrefixLabel', {
+                    'circle': widget.assignedHalaqah,
+                  }),
+                  color: p.primary,
+                  icon: Icons.school_rounded,
+                ),
               const SizedBox(height: 14),
               TextField(
                 controller: _titleCtrl,
@@ -2160,9 +2329,18 @@ class _CreateAssignmentDialogState extends State<_CreateAssignmentDialog> {
                   if (_titleCtrl.text.trim().isEmpty) return;
                   setState(() => _isSubmitting = true);
                   try {
+                    Halaqah? chosenClass;
+                    if (_teacherClasses.isNotEmpty) {
+                      chosenClass = _teacherClasses.firstWhere(
+                        (c) => c.id == _selectedHalaqahId,
+                        orElse: () => _teacherClasses.first,
+                      );
+                    }
                     await HomeworkService.instance.createAssignment(
-                      halaqahId: AuthSessionService.instance.assignedHalaqahId,
-                      halaqahName: widget.assignedHalaqah,
+                      halaqahId: chosenClass?.id ??
+                          widget.initialHalaqahId ??
+                          AuthSessionService.instance.assignedHalaqahId,
+                      halaqahName: chosenClass?.name ?? widget.assignedHalaqah,
                       teacherId: AuthSessionService.instance.userId,
                       teacherName: AuthSessionService.instance.userName,
                       title: _titleCtrl.text.trim(),

@@ -335,6 +335,15 @@ function renderLocalizedNotification(
     "file_name",
     lang === "ar" ? "مستند" : lang === "am" ? "ሰነድ" : "Document",
   );
+  const teacherName = p(
+    "teacher_name",
+    lang === "ar" ? "المعلم" : lang === "am" ? "መምህር" : "Teacher",
+  );
+  const shift = p("shift", "morning");
+  const shiftLabel = shift === "afternoon"
+    ? (lang === "ar" ? "المسائية" : lang === "am" ? "ከሰዓት" : "afternoon")
+    : (lang === "ar" ? "الصباحية" : lang === "am" ? "ጠዋት" : "morning");
+  const checkInTime = p("time");
   const actor = p(
     "actor_name",
     lang === "ar" ? "مستخدم" : lang === "am" ? "ተጠቃሚ" : "A user",
@@ -444,6 +453,61 @@ function renderLocalizedNotification(
       return {
         title: "Payment Rejected ❌",
         body: `Your tuition receipt for ${month} was rejected: ${reason}`,
+      };
+
+    case "payment_overdue_admin":
+    case "overdue_tuition_admin_alert":
+      if (lang === "ar") {
+        return {
+          title: "تنبيه تأخر سداد طالب ⚠️",
+          body: `تأخر سداد رسوم الطالب ${student} لشهر ${month} عن موعد الاستحقاق (ولي الأمر: ${parent}).`,
+        };
+      }
+      if (lang === "am") {
+        return {
+          title: "የዘገየ የተማሪ ክፍያ ማንቂያ ⚠️",
+          body: `የ${student} የ${month} ክፍያ ከመክፈያ ቀን አልፏል (ወላጅ፦ ${parent})።`,
+        };
+      }
+      return {
+        title: "Overdue Student Payment Alert ⚠️",
+        body: `${student} has not paid ${month} tuition (Parent: ${parent}).`,
+      };
+
+    case "teacher_attendance_submitted":
+      if (lang === "ar") {
+        return {
+          title: "تسجيل حضور معلم بانتظار الاعتماد 📋",
+          body: `سجّل ${teacherName} حضوره (${shiftLabel}) الساعة ${checkInTime}.`,
+        };
+      }
+      if (lang === "am") {
+        return {
+          title: "የመምህር ክትትል ማረጋገጫ ይጠብቃል 📋",
+          body: `${teacherName} (${shiftLabel}) በ${checkInTime} ክትትል አስመዝግበዋል።`,
+        };
+      }
+      return {
+        title: "Teacher Check-In Awaiting Approval 📋",
+        body: `${teacherName} checked in for the ${shift} shift at ${checkInTime}.`,
+      };
+
+    case "teacher_attendance_reviewed":
+      if (lang === "ar") {
+        return {
+          title: "تمت مراجعة حضورك ✓",
+          body: `تم تحديث حضورك ليوم ${date} (${shiftLabel}) إلى: ${status}.`,
+        };
+      }
+      if (lang === "am") {
+        return {
+          title: "የክትትል ሁኔታዎ ታይቷል ✓",
+          body: `የ${date} (${shiftLabel}) ክትትልዎ ${status} ተብሎ ተረጋግጧል።`,
+        };
+      }
+      return {
+        title: "Attendance Status Updated ✓",
+        body: `Your ${shift} shift attendance on ${date} was marked as ${status}.`,
       };
 
     case "homework_assigned":
@@ -614,13 +678,13 @@ function renderLocalizedNotification(
       if (lang === "ar") {
         return {
           title: "تم تسجيل طالب جديد 🎓",
-          body: `تم تسجيل ${student} في حلقة ${halaqah} وربطه بحسابك.`,
+          body: `تم تسجيل ${student} في فصل ${halaqah} وربطه بحسابك.`,
         };
       }
       if (lang === "am") {
         return {
           title: "አዲስ ተማሪ ተመዝግቧል 🎓",
-          body: `${student} በ${halaqah} ሐለቃ ተመዝግቦ ከመለያዎ ጋር ተገናኝቷል።`,
+          body: `${student} በ${halaqah} ክፍል ተመዝግቦ ከመለያዎ ጋር ተገናኝቷል።`,
         };
       }
       return {

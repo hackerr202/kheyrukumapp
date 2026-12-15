@@ -19,10 +19,20 @@ class AuthSessionService {
   final ValueNotifier<String> roleNotifier = ValueNotifier<String>('parent');
   final ValueNotifier<String?> selectedChildIdNotifier =
       ValueNotifier<String?>(null);
+  final ValueNotifier<String?> selectedHalaqahIdNotifier =
+      ValueNotifier<String?>(null);
+  final ValueNotifier<List<Map<String, String>>> assignedHalaqahsNotifier =
+      ValueNotifier<List<Map<String, String>>>(const []);
 
   void selectChild(String? studentId) {
     final trimmed = studentId?.trim();
     selectedChildIdNotifier.value =
+        (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
+
+  void selectHalaqah(String? halaqahId) {
+    final trimmed = halaqahId?.trim();
+    selectedHalaqahIdNotifier.value =
         (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
   }
 
@@ -41,9 +51,36 @@ class AuthSessionService {
   String get userEmail => _userEmail;
   String get userPhone => _userPhone;
   String? get avatarUrl => _avatarUrl;
-  String get assignedHalaqahId => _assignedHalaqahId;
-  String get assignedHalaqahName =>
-      _assignedHalaqahName.isNotEmpty ? _assignedHalaqahName : 'Assigned Halaqah';
+  List<Map<String, String>> get assignedHalaqahs =>
+      List.unmodifiable(assignedHalaqahsNotifier.value);
+
+  Map<String, String>? get _activeAssignedHalaqah {
+    final list = assignedHalaqahsNotifier.value;
+    if (list.isEmpty) return null;
+    final selId = selectedHalaqahIdNotifier.value;
+    if (selId != null && selId.isNotEmpty) {
+      for (final h in list) {
+        if (h['id'] == selId) return h;
+      }
+    }
+    return list.first;
+  }
+
+  String get assignedHalaqahId {
+    final active = _activeAssignedHalaqah;
+    if (active != null && (active['id'] ?? '').isNotEmpty) {
+      return active['id']!;
+    }
+    return _assignedHalaqahId;
+  }
+
+  String get assignedHalaqahName {
+    final active = _activeAssignedHalaqah;
+    if (active != null && (active['name'] ?? '').isNotEmpty) {
+      return active['name']!;
+    }
+    return _assignedHalaqahName.isNotEmpty ? _assignedHalaqahName : 'Assigned Class';
+  }
 
   bool get isSuperAdmin => currentRole == 'superadmin';
   bool get isAdmin => currentRole == 'admin' || currentRole == 'superadmin';
@@ -67,6 +104,7 @@ class AuthSessionService {
       'role': roleNotifier.value,
       'halaqah_id': _assignedHalaqahId,
       'halaqah_name': _assignedHalaqahName,
+      'assigned_halaqahs': assignedHalaqahsNotifier.value,
       'is_suspended': isSuspended,
       'cached_at': DateTime.now().toUtc().toIso8601String(),
     });
@@ -95,6 +133,37 @@ class AuthSessionService {
             : 'parent';
     _assignedHalaqahId = cached['halaqah_id']?.toString() ?? '';
     _assignedHalaqahName = cached['halaqah_name']?.toString() ?? '';
+    final rawList = cached['assigned_halaqahs'];
+    final parsedList = <Map<String, String>>[];
+    if (rawList is List) {
+      for (final item in rawList) {
+        if (item is Map) {
+          final id = item['id']?.toString().trim() ?? '';
+          final name = item['name']?.toString().trim() ?? '';
+          final shift = (item['shift']?.toString().trim() ?? 'morning').toLowerCase();
+          if (id.isNotEmpty && name.isNotEmpty) {
+            parsedList.add({
+              'id': id,
+              'name': name,
+              'shift': shift == 'afternoon' ? 'afternoon' : 'morning',
+            });
+          }
+        }
+      }
+    }
+    if (parsedList.isEmpty &&
+        _assignedHalaqahId.isNotEmpty &&
+        _assignedHalaqahName.isNotEmpty) {
+      parsedList.add({
+        'id': _assignedHalaqahId,
+        'name': _assignedHalaqahName,
+        'shift': 'morning',
+      });
+    }
+    assignedHalaqahsNotifier.value = parsedList;
+    if (selectedHalaqahIdNotifier.value == null && parsedList.isNotEmpty) {
+      selectedHalaqahIdNotifier.value = parsedList.first['id'];
+    }
 
     // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     roleNotifier.notifyListeners();
@@ -191,29 +260,79 @@ class AuthSessionService {
       _assignedHalaqahId = profile['halaqah_id']?.toString() ?? '';
       _assignedHalaqahName = profile['halaqah_name']?.toString() ?? '';
 
-      if (roleNotifier.value == 'teacher' &&
-          (_assignedHalaqahId.isEmpty || _assignedHalaqahName.isEmpty)) {
+      final loadedClasses = <Map<String, String>>[];
+      if (roleNotifier.value == 'teacher') {
         try {
           final client = SupabaseService.instance.client;
-          final halaqah = _assignedHalaqahId.isNotEmpty
-              ? await client
-                  ?.from('halaqahs')
-                  .select('id, name')
-                  .eq('id', _assignedHalaqahId)
-                  .maybeSingle()
-              : await client
-                  ?.from('halaqahs')
-                  .select('id, name')
-                  .eq('teacher_id', _userId)
-                  .maybeSingle();
-          if (halaqah != null) {
-            _assignedHalaqahId = halaqah['id']?.toString() ?? '';
-            _assignedHalaqahName = halaqah['name']?.toString() ?? '';
+          final rows = await client
+              ?.from('halaqahs')
+              .select('id, name, shift')
+              .eq('teacher_id', _userId)
+              .order('shift', ascending: true)
+              .order('name', ascending: true);
+          if (rows is List) {
+            for (final item in rows) {
+              if (item is Map) {
+                final hid = item['id']?.toString().trim() ?? '';
+                final hname = item['name']?.toString().trim() ?? '';
+                final hshift =
+                    (item['shift']?.toString().trim() ?? 'morning').toLowerCase();
+                if (hid.isNotEmpty && hname.isNotEmpty) {
+                  loadedClasses.add({
+                    'id': hid,
+                    'name': hname,
+                    'shift': hshift == 'afternoon' ? 'afternoon' : 'morning',
+                  });
+                }
+              }
+            }
+          }
+          if (loadedClasses.isEmpty && _assignedHalaqahId.isNotEmpty) {
+            final singleRow = await client
+                ?.from('halaqahs')
+                .select('id, name, shift')
+                .eq('id', _assignedHalaqahId)
+                .maybeSingle();
+            if (singleRow != null) {
+              final hid = singleRow['id']?.toString().trim() ?? '';
+              final hname = singleRow['name']?.toString().trim() ?? '';
+              final hshift =
+                  (singleRow['shift']?.toString().trim() ?? 'morning')
+                      .toLowerCase();
+              if (hid.isNotEmpty && hname.isNotEmpty) {
+                loadedClasses.add({
+                  'id': hid,
+                  'name': hname,
+                  'shift': hshift == 'afternoon' ? 'afternoon' : 'morning',
+                });
+              }
+            }
           }
         } catch (e) {
           debugPrint(
-              '[AuthSessionService] Error looking up teacher halaqah: $e');
+              '[AuthSessionService] Error looking up teacher classes: $e');
         }
+      }
+      if (loadedClasses.isEmpty &&
+          _assignedHalaqahId.isNotEmpty &&
+          _assignedHalaqahName.isNotEmpty) {
+        loadedClasses.add({
+          'id': _assignedHalaqahId,
+          'name': _assignedHalaqahName,
+          'shift': 'morning',
+        });
+      }
+      if (loadedClasses.isNotEmpty) {
+        _assignedHalaqahId = loadedClasses.first['id'] ?? _assignedHalaqahId;
+        _assignedHalaqahName =
+            loadedClasses.first['name'] ?? _assignedHalaqahName;
+      }
+      assignedHalaqahsNotifier.value = loadedClasses;
+      final currentSel = selectedHalaqahIdNotifier.value;
+      if (currentSel == null ||
+          !loadedClasses.any((c) => c['id'] == currentSel)) {
+        selectedHalaqahIdNotifier.value =
+            loadedClasses.isNotEmpty ? loadedClasses.first['id'] : null;
       }
 
       await _saveCachedProfile(isSuspended: false);
@@ -289,6 +408,8 @@ class AuthSessionService {
     _assignedHalaqahName = '';
     roleNotifier.value = 'parent';
     selectedChildIdNotifier.value = null;
+    selectedHalaqahIdNotifier.value = null;
+    assignedHalaqahsNotifier.value = const [];
     unawaited(LocalStorageService.instance.remove(_lastUidKey));
     // ignore: invalid_use_of_visible_for_testing_member, invalid_use_of_protected_member
     roleNotifier.notifyListeners();

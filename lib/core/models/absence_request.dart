@@ -106,7 +106,7 @@ class AbsenceRequest {
       studentName: JsonParsers.asNullableString(json['student_name']) ?? 'Student',
       halaqahId: JsonParsers.asString(json['halaqah_id']),
       halaqahName:
-          JsonParsers.asNullableString(json['halaqah_name']) ?? 'Halaqah Circle',
+          JsonParsers.asNullableString(json['halaqah_name']) ?? 'Class',
       parentId: JsonParsers.asString(json['parent_id']),
       parentName: JsonParsers.asNullableString(json['parent_name']) ?? 'Parent',
       parentPhone: JsonParsers.asString(json['parent_phone']),

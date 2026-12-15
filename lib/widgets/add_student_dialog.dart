@@ -7,6 +7,7 @@ import '../core/services/storage_service.dart';
 import '../core/services/student_service.dart';
 import '../core/services/supabase_service.dart';
 import '../core/theme/app_colors.dart';
+import '../core/utils/ethiopian_date_helper.dart';
 import '../screens/admin/halaqah_management_sheet.dart';
 import 'pro_ui_kit.dart';
 
@@ -58,6 +59,11 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
   int _juz = 30;
   int _surah = 1;
   static const int _ayah = 1;
+  DateTime _enrollmentDate = DateTime.now();
+  String _calendarType = 'gregorian';
+  String _sponsorshipType = 'none';
+  final _monthlyTuitionCtrl = TextEditingController(text: '500');
+  final _sponsoredDiscountCtrl = TextEditingController(text: '0');
   bool _isSaving = false;
 
   bool get _isEditing => widget.existingStudent != null;
@@ -74,6 +80,11 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
       _avatarUrl = existing.avatarUrl;
       _juz = existing.currentJuz;
       _surah = existing.currentSurah;
+      _enrollmentDate = existing.enrollmentDate;
+      _sponsorshipType = existing.sponsorshipType;
+      _monthlyTuitionCtrl.text = existing.monthlyTuitionAmount.toStringAsFixed(0);
+      _sponsoredDiscountCtrl.text =
+          existing.sponsoredDiscountAmount.toStringAsFixed(0);
       if (existing.halaqahId != null &&
           halaqahs.any((h) => h.id == existing.halaqahId)) {
         _selectedHalaqahId = existing.halaqahId;
@@ -110,6 +121,8 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
     _parentNameCtrl.dispose();
     _parentPhoneCtrl.dispose();
     _parentEmailCtrl.dispose();
+    _monthlyTuitionCtrl.dispose();
+    _sponsoredDiscountCtrl.dispose();
     super.dispose();
   }
 
@@ -150,6 +163,22 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
     final loc = AppLocalizations.of(context);
     final messenger = widget.hostMessenger ?? ScaffoldMessenger.of(context);
     final currentParents = StudentService.instance.getRegisteredParents();
+    final monthlyTuition =
+        double.tryParse(_monthlyTuitionCtrl.text.trim()) ?? 500.0;
+    final rawSponsored = _sponsorshipType == 'partial'
+        ? (double.tryParse(_sponsoredDiscountCtrl.text.trim()) ?? 0.0)
+        : (_sponsorshipType == 'full' ? monthlyTuition : 0.0);
+    if (_sponsorshipType == 'partial' &&
+        (rawSponsored <= 0 || rawSponsored >= monthlyTuition)) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(loc.translate('invalidPartialSponsorError')),
+          backgroundColor: p.danger,
+        ),
+      );
+      return;
+    }
+
     setState(() => _isSaving = true);
     try {
       if (_isEditing) {
@@ -164,6 +193,10 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
           currentJuz: _juz,
           currentSurah: _surah,
           currentAyah: widget.existingStudent!.currentAyah,
+          enrollmentDate: _enrollmentDate,
+          sponsorshipType: _sponsorshipType,
+          monthlyTuitionAmount: monthlyTuition,
+          sponsoredDiscountAmount: rawSponsored,
         );
         if (!mounted) return;
         Navigator.of(context).pop();
@@ -208,6 +241,10 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
         currentJuz: _juz,
         currentSurah: _surah,
         currentAyah: _ayah,
+        enrollmentDate: _enrollmentDate,
+        sponsorshipType: _sponsorshipType,
+        monthlyTuitionAmount: monthlyTuition,
+        sponsoredDiscountAmount: rawSponsored,
       );
 
       if (_createNewParent &&
@@ -760,6 +797,181 @@ class _AddStudentDialogState extends State<AddStudentDialog> {
                   ),
                 ],
               ),
+              const SizedBox(height: 16),
+
+              Text(
+                loc.translate('enrollmentStartDateLabel'),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: p.inkMuted,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: Text(loc.translate('gregorianCalendarLabel')),
+                    selected: _calendarType == 'gregorian',
+                    onSelected: (v) {
+                      if (v) setState(() => _calendarType = 'gregorian');
+                    },
+                  ),
+                  ChoiceChip(
+                    label: Text(loc.translate('ethiopianCalendarLabel')),
+                    selected: _calendarType == 'ethiopian',
+                    onSelected: (v) {
+                      if (v) setState(() => _calendarType = 'ethiopian');
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  DateTime? picked;
+                  if (_calendarType == 'ethiopian') {
+                    picked =
+                        await EthiopianDateHelper.showEthiopianDatePickerDialog(
+                      context,
+                      initialDate: _enrollmentDate,
+                      title: loc.translate('enrollmentStartDateLabel'),
+                    );
+                  } else {
+                    picked = await showDatePicker(
+                      context: context,
+                      initialDate: _enrollmentDate,
+                      firstDate: DateTime(2018),
+                      lastDate: DateTime(2035),
+                    );
+                  }
+                  if (picked != null && mounted) {
+                    setState(() => _enrollmentDate = picked!);
+                  }
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: p.surfaceSubtle,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.event_rounded, size: 18, color: p.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _calendarType == 'ethiopian'
+                              ? EthiopianDateHelper.format(_enrollmentDate, loc)
+                              : _enrollmentDate
+                                  .toIso8601String()
+                                  .substring(0, 10),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: p.ink,
+                          ),
+                        ),
+                      ),
+                      Icon(Icons.edit_calendar_rounded,
+                          size: 16, color: p.inkMuted),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              Text(
+                loc.translate('sponsorshipStatusTitle'),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: p.inkMuted,
+                  letterSpacing: 0.6,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    label: Text(loc.translate('regularTuitionLabel')),
+                    selected: _sponsorshipType == 'none',
+                    onSelected: (v) {
+                      if (v) setState(() => _sponsorshipType = 'none');
+                    },
+                  ),
+                  ChoiceChip(
+                    label: Text(loc.translate('partialSponsorshipLabel')),
+                    selected: _sponsorshipType == 'partial',
+                    onSelected: (v) {
+                      if (v) setState(() => _sponsorshipType = 'partial');
+                    },
+                  ),
+                  ChoiceChip(
+                    label: Text(loc.translate('fullSponsorshipLabel')),
+                    selected: _sponsorshipType == 'full',
+                    onSelected: (v) {
+                      if (v) setState(() => _sponsorshipType = 'full');
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (_sponsorshipType == 'full')
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: p.success.withOpacity(0.10),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: p.success.withOpacity(0.3)),
+                  ),
+                  child: Text(
+                    loc.translate('fullSponsorshipExplain'),
+                    style: TextStyle(fontSize: 12, color: p.success),
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _monthlyTuitionCtrl,
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
+                        style: TextStyle(fontSize: 13.5, color: p.ink),
+                        decoration: InputDecoration(
+                          labelText: loc.translate('amountEtbLabel'),
+                        ),
+                      ),
+                    ),
+                    if (_sponsorshipType == 'partial') ...[
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: _sponsoredDiscountCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          style: TextStyle(fontSize: 13.5, color: p.ink),
+                          decoration: InputDecoration(
+                            labelText:
+                                loc.translate('sponsoredCoverageLabel'),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               const SizedBox(height: 22),
 
               Row(

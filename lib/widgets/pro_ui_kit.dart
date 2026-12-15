@@ -40,16 +40,21 @@ class ProCard extends StatelessWidget {
     final content = ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
       child: accentStripeColor != null
-          ? IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(width: 4, color: accentStripeColor),
-                  Expanded(
-                    child: Padding(padding: padding, child: child),
-                  ),
-                ],
-              ),
+          ? Stack(
+              children: [
+                Padding(
+                  padding: const EdgeInsetsDirectional.only(start: 4)
+                      .add(padding),
+                  child: child,
+                ),
+                PositionedDirectional(
+                  start: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 4,
+                  child: ColoredBox(color: accentStripeColor!),
+                ),
+              ],
             )
           : Padding(padding: padding, child: child),
     );

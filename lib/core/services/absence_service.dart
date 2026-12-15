@@ -197,11 +197,17 @@ class AbsenceService {
 
               if (payload.eventType == PostgresChangeEvent.insert &&
                   AuthSessionService.instance.isTeacher) {
-                final isMyClass =
-                    halaqahId == AuthSessionService.instance.assignedHalaqahId ||
-                        halaqahName.toLowerCase() ==
-                            AuthSessionService.instance.assignedHalaqahName
-                                .toLowerCase();
+                final teacherClasses = AuthSessionService.instance.assignedHalaqahs;
+                final isMyClass = (halaqahId.isNotEmpty &&
+                        (halaqahId == AuthSessionService.instance.assignedHalaqahId ||
+                            teacherClasses.any((c) => c['id'] == halaqahId))) ||
+                    (halaqahName.isNotEmpty &&
+                        (halaqahName.toLowerCase() ==
+                                AuthSessionService.instance.assignedHalaqahName
+                                    .toLowerCase() ||
+                            teacherClasses.any((c) =>
+                                (c['name'] ?? '').toLowerCase() ==
+                                halaqahName.toLowerCase())));
                 if (isMyClass) {
                   PushNotificationService.instance.showNotification(
                     title: 'Absence Excuse Request',
@@ -279,7 +285,7 @@ class AbsenceService {
       'student_id': studentId,
       'student_name': student?.fullName ?? 'Student',
       if (_isValidUuid(student?.halaqahId)) 'halaqah_id': student!.halaqahId,
-      'halaqah_name': student?.halaqahName ?? 'Halaqah Circle',
+      'halaqah_name': student?.halaqahName ?? 'Class',
       if (_isValidUuid(parentId)) 'parent_id': parentId,
       'parent_name':
           student?.parentName ?? AuthSessionService.instance.userName,
@@ -301,7 +307,7 @@ class AbsenceService {
         studentId: studentId,
         studentName: student?.fullName ?? 'Student',
         halaqahId: student?.halaqahId ?? '',
-        halaqahName: student?.halaqahName ?? 'Halaqah Circle',
+        halaqahName: student?.halaqahName ?? 'Class',
         parentId: parentId,
         parentName:
             student?.parentName ?? AuthSessionService.instance.userName,

@@ -418,14 +418,16 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       return;
     }
 
-    String selectedId = '';
-    String selectedName = loc.translate('unassignedCircleLabel');
+    final teacherId = teacher['id'].toString();
+    final selectedIds = HalaqahService.instance
+        .getHalaqahsForTeacher(teacherId)
+        .map((h) => h.id)
+        .toSet();
     final currentId = teacher['halaqah_id']?.toString();
-    if (currentId != null && currentId.isNotEmpty) {
+    if (selectedIds.isEmpty && currentId != null && currentId.isNotEmpty) {
       final match = halaqahs.where((h) => h.id == currentId);
       if (match.isNotEmpty) {
-        selectedId = match.first.id;
-        selectedName = match.first.name;
+        selectedIds.add(match.first.id);
       }
     }
 
@@ -434,34 +436,60 @@ class _UserManagementScreenState extends State<UserManagementScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
           title: Text(loc.tr('assignTeacherTitle', {'name': teacherName})),
-          content: DropdownButtonFormField<String>(
-            value: selectedId,
-            isExpanded: true,
-            items: [
-              DropdownMenuItem(
-                value: '',
-                child: Text(loc.translate('unassignedRemoveFromCircle')),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 360),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    loc.translate('selectClassesPrompt'),
+                    style: TextStyle(fontSize: 12.5, color: p.inkMuted),
+                  ),
+                  const SizedBox(height: 8),
+                  ...halaqahs.map((h) {
+                    final checked = selectedIds.contains(h.id);
+                    final shiftLabel = h.isAfternoon
+                        ? loc.translate('afternoonShiftLabel')
+                        : loc.translate('morningShiftLabel');
+                    final assignedToOther = h.teacherId != null &&
+                        h.teacherId!.isNotEmpty &&
+                        h.teacherId != teacherId;
+                    return CheckboxListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      value: checked,
+                      title: Text(
+                        h.name,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        assignedToOther
+                            ? '$shiftLabel • ${h.teacherName}'
+                            : shiftLabel,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: assignedToOther ? p.warning : p.inkMuted,
+                        ),
+                      ),
+                      onChanged: (val) {
+                        setDialogState(() {
+                          if (val == true) {
+                            selectedIds.add(h.id);
+                          } else {
+                            selectedIds.remove(h.id);
+                          }
+                        });
+                      },
+                    );
+                  }),
+                ],
               ),
-              ...halaqahs
-                  .map((h) => DropdownMenuItem(value: h.id, child: Text(h.name))),
-            ],
-            onChanged: (val) {
-              if (val == null) return;
-              if (val.isEmpty) {
-                setDialogState(() {
-                  selectedId = '';
-                  selectedName = loc.translate('unassignedCircleLabel');
-                });
-              } else {
-                final h = halaqahs.firstWhere((e) => e.id == val);
-                setDialogState(() {
-                  selectedId = h.id;
-                  selectedName = h.name;
-                });
-              }
-            },
-            decoration: InputDecoration(
-              labelText: loc.translate('studyCircleHalaqahLabel'),
             ),
           ),
           actions: [
@@ -480,26 +508,25 @@ class _UserManagementScreenState extends State<UserManagementScreen>
     if (!mounted || confirm != true) return;
 
     try {
-      final teacherId = teacher['id'].toString();
-      if (selectedId.isEmpty) {
-        await HalaqahService.instance.unassignTeacher(teacherId);
-      } else {
-        await HalaqahService.instance.assignTeacher(
-          halaqahId: selectedId,
-          teacherId: teacherId,
-          teacherName: teacher['full_name']?.toString() ?? loc.roleTeacher,
-        );
-      }
+      final assignedNames = halaqahs
+          .where((h) => selectedIds.contains(h.id))
+          .map((h) => h.name)
+          .toList();
+      await HalaqahService.instance.setTeacherHalaqahs(
+        teacherId: teacherId,
+        teacherName: teacher['full_name']?.toString() ?? loc.roleTeacher,
+        halaqahIds: selectedIds.toList(),
+      );
       await _loadAllUserData();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              selectedId.isEmpty
+              selectedIds.isEmpty
                   ? loc.tr('teacherUnassignedCircleMsg', {'name': teacherName})
                   : loc.tr('teacherAssignedCircleMsg', {
                       'name': teacherName,
-                      'circle': selectedName,
+                      'circle': assignedNames.join(', '),
                     }),
             ),
             backgroundColor: p.primary,
@@ -1030,16 +1057,22 @@ class _UserManagementScreenState extends State<UserManagementScreen>
                           if (listType == 'teacher')
                             Builder(
                               builder: (_) {
-                                final matches = HalaqahService.instance.halaqahs
-                                    .where((h) => h.teacherId == user['id']);
+                                final teacherId =
+                                    (user['id'] ?? '').toString();
+                                final matches = HalaqahService.instance
+                                    .getHalaqahsForTeacher(teacherId);
                                 final profileHalaqah =
                                     user['halaqah_name']?.toString();
-                                final assignedName = (profileHalaqah != null &&
-                                        profileHalaqah.isNotEmpty)
-                                    ? profileHalaqah
-                                    : (matches.isNotEmpty
-                                        ? matches.first.name
-                                        : loc.translate('unassignedCircleLabel'));
+                                final assignedName = matches.isNotEmpty
+                                    ? matches
+                                        .map((h) =>
+                                            '${h.name} (${h.isAfternoon ? loc.translate('afternoonShiftLabel') : loc.translate('morningShiftLabel')})')
+                                        .join(' • ')
+                                    : ((profileHalaqah != null &&
+                                            profileHalaqah.isNotEmpty)
+                                        ? profileHalaqah
+                                        : loc
+                                            .translate('unassignedCircleLabel'));
                                 return Text(
                                   assignedName,
                                   style: TextStyle(

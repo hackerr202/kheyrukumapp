@@ -115,6 +115,7 @@ class HalaqahService {
     required String name,
     String? teacherId,
     String? teacherName,
+    String shift = 'morning',
     String? schedule,
     String? description,
   }) async {
@@ -123,6 +124,7 @@ class HalaqahService {
       throw const OfflineActionException();
     }
 
+    final cleanShift = Halaqah.normalizeShift(shift);
     final cleanSchedule = (schedule != null && schedule.isNotEmpty)
         ? schedule.trim()
         : 'Daily Recitation Session';
@@ -139,6 +141,7 @@ class HalaqahService {
 
     final Map<String, dynamic> payload = {
       'name': name.trim(),
+      'shift': cleanShift,
       'description': cleanDescription,
       'schedule': cleanSchedule,
     };
@@ -149,7 +152,7 @@ class HalaqahService {
     final res = await client.from('halaqahs').insert(payload).select().single();
     final finalId = res['id']?.toString() ?? '';
     if (finalId.isEmpty) {
-      throw Exception('Failed to create study circle in cloud.');
+      throw Exception('Failed to create class in cloud.');
     }
 
     final halaqah = Halaqah(
@@ -158,6 +161,7 @@ class HalaqahService {
       teacherId:
           (teacherId != null && _isValidUuid(teacherId)) ? teacherId : null,
       teacherName: cleanTeacherName,
+      shift: cleanShift,
       schedule: cleanSchedule,
       description: cleanDescription,
       studentCount: 0,
@@ -181,11 +185,12 @@ class HalaqahService {
 
     final client = SupabaseService.instance.client;
     if (client == null || !_isValidUuid(updated.id)) {
-      throw Exception('Cannot update study circle: invalid connection or ID.');
+      throw Exception('Cannot update class: invalid connection or ID.');
     }
 
     final Map<String, dynamic> updatePayload = {
       'name': updated.name.trim(),
+      'shift': Halaqah.normalizeShift(updated.shift),
       'description': updated.description.trim(),
       'schedule': updated.schedule.trim(),
       'teacher_id':
@@ -203,6 +208,84 @@ class HalaqahService {
     await _saveToCache();
   }
 
+  /// All classes currently assigned to [teacherId].
+  List<Halaqah> getHalaqahsForTeacher(String teacherId) {
+    if (teacherId.trim().isEmpty) return const [];
+    return _halaqahs.where((h) => h.teacherId == teacherId).toList();
+  }
+
+  /// Assign a teacher to one or multiple classes (two-shift / multi-class support).
+  Future<bool> setTeacherHalaqahs({
+    required String teacherId,
+    required String teacherName,
+    required List<String> halaqahIds,
+  }) async {
+    if (!ConnectivityService.instance.isOnline &&
+        !await ConnectivityService.instance.checkNow()) {
+      throw const OfflineActionException();
+    }
+    final cleanIds = halaqahIds.where(_isValidUuid).toSet().toList();
+    final client = SupabaseService.instance.client;
+    if (client != null && _isValidUuid(teacherId)) {
+      try {
+        final rpcRes = await client.rpc(
+          'admin_set_teacher_halaqahs',
+          params: {
+            'p_teacher_id': teacherId,
+            'p_halaqah_ids': cleanIds,
+          },
+        );
+        if (rpcRes is Map && rpcRes['success'] == false) {
+          throw Exception(
+            rpcRes['message']?.toString() ?? 'Failed to assign classes.',
+          );
+        }
+      } catch (e) {
+        final msg = e.toString().toLowerCase();
+        final missingRpc = msg.contains('42883') ||
+            msg.contains('pgrst202') ||
+            msg.contains('could not find the function');
+        if (!missingRpc) {
+          debugPrint('[HalaqahService] setTeacherHalaqahs error: $e');
+          rethrow;
+        }
+        await client
+            .from('halaqahs')
+            .update({'teacher_id': null}).eq('teacher_id', teacherId);
+        if (cleanIds.isNotEmpty) {
+          await client
+              .from('halaqahs')
+              .update({'teacher_id': teacherId}).inFilter('id', cleanIds);
+        }
+        final firstMatch = _halaqahs.where((h) => cleanIds.contains(h.id));
+        await client.from('profiles').update({
+          'halaqah_id': cleanIds.isNotEmpty ? cleanIds.first : null,
+          'halaqah_name':
+              firstMatch.isNotEmpty ? firstMatch.first.name : null,
+        }).eq('id', teacherId);
+      }
+    }
+
+    for (var i = 0; i < _halaqahs.length; i++) {
+      final existing = _halaqahs[i];
+      if (cleanIds.contains(existing.id)) {
+        _halaqahs[i] = existing.copyWith(
+          teacherId: teacherId,
+          teacherName: teacherName,
+        );
+      } else if (existing.teacherId == teacherId) {
+        _halaqahs[i] = existing.copyWith(
+          clearTeacher: true,
+          teacherName: 'Unassigned',
+        );
+      }
+    }
+    halaqahsNotifier.value = List.from(_halaqahs);
+    await _saveToCache();
+    await fetchHalaqahs();
+    return true;
+  }
+
   /// Admin deletes a Halaqah (online required).
   Future<void> deleteHalaqah(String halaqahId) async {
     if (!ConnectivityService.instance.isOnline &&
@@ -212,7 +295,7 @@ class HalaqahService {
 
     final client = SupabaseService.instance.client;
     if (client == null || !_isValidUuid(halaqahId)) {
-      throw Exception('Cannot delete study circle: invalid connection or ID.');
+      throw Exception('Cannot delete class: invalid connection or ID.');
     }
 
     await client.from('halaqahs').delete().eq('id', halaqahId);
@@ -222,7 +305,7 @@ class HalaqahService {
     await _saveToCache();
   }
 
-  /// Assign teacher to a halaqah (or unassign when [halaqahId] is empty).
+  /// Assign teacher to a class without wiping their other classes (or unassign all if empty).
   Future<bool> assignTeacher({
     required String halaqahId,
     required String teacherId,
@@ -238,7 +321,7 @@ class HalaqahService {
 
     final targetIdx = _halaqahs.indexWhere((h) => h.id == halaqahId);
     final String targetName =
-        targetIdx != -1 ? _halaqahs[targetIdx].name : 'Study Circle';
+        targetIdx != -1 ? _halaqahs[targetIdx].name : 'Class';
 
     final client = SupabaseService.instance.client;
     if (client != null && _isValidUuid(halaqahId) && _isValidUuid(teacherId)) {
@@ -251,8 +334,8 @@ class HalaqahService {
           },
         );
         if (rpcRes is Map && rpcRes['success'] == false) {
-          throw Exception(rpcRes['message']?.toString() ??
-              'Failed to assign study circle.');
+          throw Exception(
+              rpcRes['message']?.toString() ?? 'Failed to assign class.');
         }
       } catch (e) {
         final msg = e.toString().toLowerCase();
@@ -263,9 +346,6 @@ class HalaqahService {
           debugPrint('[HalaqahService] Assign teacher error: $e');
           rethrow;
         }
-        await client
-            .from('halaqahs')
-            .update({'teacher_id': null}).eq('teacher_id', teacherId);
         await client
             .from('halaqahs')
             .update({'teacher_id': teacherId})
@@ -290,17 +370,6 @@ class HalaqahService {
         _halaqahs[i] = existing.copyWith(
           teacherId: teacherId,
           teacherName: teacherName,
-        );
-      } else if (existing.teacherId == teacherId) {
-        _halaqahs[i] = Halaqah(
-          id: existing.id,
-          name: existing.name,
-          teacherId: null,
-          teacherName: 'Unassigned',
-          description: existing.description,
-          schedule: existing.schedule,
-          studentCount: existing.studentCount,
-          createdAt: existing.createdAt,
         );
       }
     }
@@ -389,6 +458,6 @@ class HalaqahService {
   String getHalaqahName(String? halaqahId) {
     if (halaqahId == null) return 'Unassigned';
     final match = _halaqahs.where((h) => h.id == halaqahId);
-    return match.isNotEmpty ? match.first.name : 'Study Circle';
+    return match.isNotEmpty ? match.first.name : 'Class';
   }
 }

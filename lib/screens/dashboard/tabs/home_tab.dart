@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/absence_request.dart';
 import '../../../core/models/announcement.dart';
+import '../../../core/models/halaqah.dart';
 import '../../../core/models/homework.dart';
 import '../../../core/models/invitation_code.dart';
 import '../../../core/models/student.dart';
@@ -24,6 +25,7 @@ import '../../admin/halaqah_management_sheet.dart';
 import '../../admin/invite_codes_bottom_sheet.dart';
 import '../../announcements/announcements_sheet.dart';
 import '../../announcements/post_announcement_dialog.dart';
+import '../../attendance/admin_teacher_attendance_screen.dart';
 import '../../payments/payments_screen.dart';
 
 /// Home Tab: Flagship role-tailored academy overview with Deep Pine hero card,
@@ -514,6 +516,23 @@ class _HomeTabState extends State<HomeTab> {
             ),
           ],
         ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            _buildActionItem(
+              p: p,
+              icon: Icons.fact_check_outlined,
+              label: loc.translate('teacherAttendanceTitle'),
+              subtitle: loc.translate('teacherAttendanceSubtitle'),
+              accent: p.primary,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const AdminTeacherAttendanceScreen(),
+                ),
+              ),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -588,105 +607,179 @@ class _HomeTabState extends State<HomeTab> {
   // TEACHER OVERVIEW HERO CARD
   // ===========================================================================
   Widget _buildTeacherOverviewCard(AppPalette p) {
-    final className = AuthSessionService.instance.assignedHalaqahName;
-    final classId = AuthSessionService.instance.assignedHalaqahId;
+    final teacherId = AuthSessionService.instance.userId;
 
-    return StreamBuilder<List<Student>>(
-      stream: StudentService.instance.studentsStream,
-      initialData: StudentService.instance.allStudents,
-      builder: (context, _) {
-        final classStudents = StudentService.instance.getStudentsForHalaqah(
-          className,
-          halaqahId: classId,
-        );
-        int markedToday = 0;
-        for (final s in classStudents) {
-          if (StudentService.instance.getTodayAttendanceForStudent(s.id) !=
-              null) {
-            markedToday++;
-          }
-        }
-        final total = classStudents.length;
-        final ratio = total > 0 ? (markedToday / total).clamp(0.0, 1.0) : 0.0;
+    return ValueListenableBuilder<List<Halaqah>>(
+      valueListenable: HalaqahService.instance.halaqahsNotifier,
+      builder: (context, _, __) {
+        return ValueListenableBuilder<String?>(
+          valueListenable: AuthSessionService.instance.selectedHalaqahIdNotifier,
+          builder: (context, selectedId, __) {
+            final myClasses =
+                HalaqahService.instance.getHalaqahsForTeacher(teacherId);
+            Halaqah? activeClass;
+            if (myClasses.isNotEmpty) {
+              activeClass = myClasses.firstWhere(
+                (c) => c.id == selectedId,
+                orElse: () => myClasses.first,
+              );
+            }
+            final className = activeClass?.name ??
+                AuthSessionService.instance.assignedHalaqahName;
+            final classId = activeClass?.id ??
+                AuthSessionService.instance.assignedHalaqahId;
 
-        final openAssignments = HomeworkService.instance
-            .getAssignmentsForHalaqah(className)
-            .where((a) => !a.isOverdue)
-            .length;
+            return StreamBuilder<List<Student>>(
+              stream: StudentService.instance.studentsStream,
+              initialData: StudentService.instance.allStudents,
+              builder: (context, _) {
+                final classStudents =
+                    StudentService.instance.getStudentsForHalaqah(
+                  className,
+                  halaqahId: classId,
+                );
+                int markedToday = 0;
+                for (final s in classStudents) {
+                  if (StudentService.instance
+                          .getTodayAttendanceForStudent(s.id) !=
+                      null) {
+                    markedToday++;
+                  }
+                }
+                final total = classStudents.length;
+                final ratio =
+                    total > 0 ? (markedToday / total).clamp(0.0, 1.0) : 0.0;
 
-        return StreamBuilder<List<AbsenceRequest>>(
-          stream: AbsenceService.instance.requestsStream,
-          initialData: AbsenceService.instance.allRequests,
-          builder: (context, _) {
-            final loc = AppLocalizations.of(context);
-            final pendingExcuses = AbsenceService.instance
-                .getPendingRequestsForHalaqah(className, halaqahId: classId)
-                .length;
+                final openAssignments = HomeworkService.instance
+                    .getAssignmentsForHalaqah(
+                      className,
+                      halaqahId: classId,
+                    )
+                    .where((a) => !a.isOverdue)
+                    .length;
 
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                ProHeroCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  loc.translate('assignedStudyCircleHeader'),
-                                  style: const TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 1.0,
-                                    color: Color(0xFFF6CE6B),
+                return StreamBuilder<List<AbsenceRequest>>(
+                  stream: AbsenceService.instance.requestsStream,
+                  initialData: AbsenceService.instance.allRequests,
+                  builder: (context, _) {
+                    final loc = AppLocalizations.of(context);
+                    final pendingExcuses = AbsenceService.instance
+                        .getPendingRequestsForHalaqah(
+                          className,
+                          halaqahId: classId,
+                        )
+                        .length;
+
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ProHeroCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          loc.translate(
+                                              'assignedStudyCircleHeader'),
+                                          style: const TextStyle(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: 1.0,
+                                            color: Color(0xFFF6CE6B),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          className.isNotEmpty
+                                              ? className
+                                              : loc.assignedCircle,
+                                          style: const TextStyle(
+                                            fontSize: 18,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                            letterSpacing: -0.2,
+                                          ),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ],
+                                    ),
                                   ),
+                          const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  className.isNotEmpty
-                                      ? className
-                                      : loc.assignedCircle,
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.14),
+                                  borderRadius: BorderRadius.circular(20),
+                                ),
+                                child: Text(
+                                  total == 1
+                                      ? loc.translate('studentBadgeOne')
+                                      : loc.tr('studentsBadgeLabel',
+                                          {'count': '$total'}),
                                   style: const TextStyle(
-                                    fontSize: 18,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.w700,
                                     color: Colors.white,
-                                    letterSpacing: -0.2,
                                   ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.14),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              total == 1
-                                  ? loc.translate('studentBadgeOne')
-                                  : loc.tr('studentsBadgeLabel',
-                                      {'count': '$total'}),
-                              style: const TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
+                          if (myClasses.length > 1) ...[
+                            const SizedBox(height: 12),
+                            SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: myClasses.map((c) {
+                                  final isSel = c.id == classId;
+                                  final shiftTag = c.isAfternoon
+                                      ? loc.translate('afternoonShiftLabel')
+                                      : loc.translate('morningShiftLabel');
+                                  return Padding(
+                                    padding: const EdgeInsets.only(right: 8),
+                                    child: ChoiceChip(
+                                      label: Text(
+                                        '${c.name} • $shiftTag',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: isSel
+                                              ? const Color(0xFF102322)
+                                              : Colors.white,
+                                        ),
+                                      ),
+                                      selected: isSel,
+                                      selectedColor: AppColors.goldWarm,
+                                      backgroundColor:
+                                          Colors.white.withOpacity(0.14),
+                                      side: BorderSide(
+                                        color: isSel
+                                            ? AppColors.goldWarm
+                                            : Colors.white.withOpacity(0.25),
+                                      ),
+                                      showCheckmark: false,
+                                      onSelected: (_) {
+                                        HapticFeedback.selectionClick();
+                                        AuthSessionService.instance
+                                            .selectHalaqah(c.id);
+                                      },
+                                    ),
+                                  );
+                                }).toList(),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
                       const SizedBox(height: 16),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -809,6 +902,35 @@ class _HomeTabState extends State<HomeTab> {
                           ),
                         ],
                       ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            widget.onNavigateToTab?.call(4);
+                          },
+                          icon: const Icon(
+                            Icons.how_to_reg_rounded,
+                            size: 16,
+                            color: AppColors.goldWarm,
+                          ),
+                          label: Text(
+                            loc.translate('teacherAttendanceTitle'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: Colors.white.withOpacity(0.08),
+                            side: BorderSide(
+                              color: AppColors.goldWarm.withOpacity(0.45),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -842,6 +964,10 @@ class _HomeTabState extends State<HomeTab> {
                 ),
               ],
             );
+          },
+        );
+      },
+    );
           },
         );
       },

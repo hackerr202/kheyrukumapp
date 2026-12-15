@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/models/absence_request.dart';
 import '../../../core/models/attendance.dart';
+import '../../../core/models/halaqah.dart';
 import '../../../core/models/payment.dart';
 import '../../../core/models/student.dart';
 import '../../../core/models/weekly_report.dart';
@@ -98,108 +99,172 @@ class _StudentsTabState extends State<StudentsTab> {
   // ===========================================================================
   Widget _buildTeacherView(BuildContext context, AppPalette p) {
     final loc = AppLocalizations.of(context);
-    final assignedHalaqah = AuthSessionService.instance.assignedHalaqahName;
-    final assignedHalaqahId = AuthSessionService.instance.assignedHalaqahId;
-    final classStudents = StudentService.instance.getStudentsForHalaqah(
-      assignedHalaqah,
-      halaqahId: assignedHalaqahId,
-    );
+    final teacherId = AuthSessionService.instance.userId;
 
-    int presentCount = 0;
-    int lateCount = 0;
-    int absentCount = 0;
-    int excusedCount = 0;
-    int unmarkedCount = 0;
+    return ValueListenableBuilder<List<Halaqah>>(
+      valueListenable: HalaqahService.instance.halaqahsNotifier,
+      builder: (context, _, __) {
+        return ValueListenableBuilder<String?>(
+          valueListenable: AuthSessionService.instance.selectedHalaqahIdNotifier,
+          builder: (context, selectedHalaqahId, __) {
+            final myClasses =
+                HalaqahService.instance.getHalaqahsForTeacher(teacherId);
+            Halaqah? activeClass;
+            if (myClasses.isNotEmpty) {
+              activeClass = myClasses.firstWhere(
+                (c) => c.id == selectedHalaqahId,
+                orElse: () => myClasses.first,
+              );
+            }
+            final assignedHalaqah = activeClass?.name ??
+                AuthSessionService.instance.assignedHalaqahName;
+            final assignedHalaqahId = activeClass?.id ??
+                AuthSessionService.instance.assignedHalaqahId;
+            final classStudents = StudentService.instance.getStudentsForHalaqah(
+              assignedHalaqah,
+              halaqahId: assignedHalaqahId,
+            );
 
-    for (final s in classStudents) {
-      final att = StudentService.instance.getTodayAttendanceForStudent(
-        s.id,
-        date: _teacherSelectedDate,
-      );
-      if (att == null) {
-        unmarkedCount++;
-      } else if (att.status == 'present') {
-        presentCount++;
-      } else if (att.status == 'late') {
-        lateCount++;
-      } else if (att.status == 'absent') {
-        absentCount++;
-      } else if (att.status == 'excused') {
-        excusedCount++;
-      }
-    }
+            int presentCount = 0;
+            int lateCount = 0;
+            int absentCount = 0;
+            int excusedCount = 0;
+            int unmarkedCount = 0;
 
-    final isToday = _teacherSelectedDate.toIso8601String().substring(0, 10) ==
-        DateTime.now().toIso8601String().substring(0, 10);
+            for (final s in classStudents) {
+              final att = StudentService.instance.getTodayAttendanceForStudent(
+                s.id,
+                date: _teacherSelectedDate,
+              );
+              if (att == null) {
+                unmarkedCount++;
+              } else if (att.status == 'present') {
+                presentCount++;
+              } else if (att.status == 'late') {
+                lateCount++;
+              } else if (att.status == 'absent') {
+                absentCount++;
+              } else if (att.status == 'excused') {
+                excusedCount++;
+              }
+            }
 
-    return RefreshIndicator(
-      color: p.primary,
-      onRefresh: _handleRefresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
-        children: [
-          // Hero Class Header
-          ProHeroCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            loc.translate('assignedClassHeader'),
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.0,
-                              color: AppColors.goldWarm,
+            final isToday =
+                _teacherSelectedDate.toIso8601String().substring(0, 10) ==
+                    DateTime.now().toIso8601String().substring(0, 10);
+
+            return RefreshIndicator(
+              color: p.primary,
+              onRefresh: _handleRefresh,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
+                children: [
+                  // Hero Class Header
+                  ProHeroCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    loc.translate('assignedClassHeader'),
+                                    style: const TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: 1.0,
+                                      color: AppColors.goldWarm,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    assignedHalaqah,
+                                    style: const TextStyle(
+                                      fontSize: 18,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            assignedHalaqah,
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.14),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                classStudents.length == 1
+                                    ? loc.translate('studentBadgeOne')
+                                    : loc.tr('studentsBadgeLabel', {
+                                        'count': '${classStudents.length}',
+                                      }),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 11.5,
+                                ),
+                              ),
                             ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          ],
+                        ),
+                        if (myClasses.length > 1) ...[
+                          const SizedBox(height: 12),
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: myClasses.map((c) {
+                                final isSel = c.id == assignedHalaqahId;
+                                final shiftTag = c.isAfternoon
+                                    ? loc.translate('afternoonShiftLabel')
+                                    : loc.translate('morningShiftLabel');
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ChoiceChip(
+                                    label: Text(
+                                      '${c.name} • $shiftTag',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: isSel
+                                            ? const Color(0xFF102322)
+                                            : Colors.white,
+                                      ),
+                                    ),
+                                    selected: isSel,
+                                    selectedColor: AppColors.goldWarm,
+                                    backgroundColor:
+                                        Colors.white.withOpacity(0.14),
+                                    side: BorderSide(
+                                      color: isSel
+                                          ? AppColors.goldWarm
+                                          : Colors.white.withOpacity(0.25),
+                                    ),
+                                    showCheckmark: false,
+                                    onSelected: (_) {
+                                      HapticFeedback.selectionClick();
+                                      AuthSessionService.instance
+                                          .selectHalaqah(c.id);
+                                    },
+                                  ),
+                                );
+                              }).toList(),
+                            ),
                           ),
                         ],
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(0.14),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        classStudents.length == 1
-                            ? loc.translate('studentBadgeOne')
-                            : loc.tr('studentsBadgeLabel', {
-                                'count': '${classStudents.length}',
-                              }),
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+                        const SizedBox(height: 16),
                 // Date Picker + Mark All Present
                 Row(
                   children: [
@@ -562,6 +627,10 @@ class _StudentsTabState extends State<StudentsTab> {
                 .map((s) => _buildTeacherStudentCard(context, s, p)),
         ],
       ),
+    );
+          },
+        );
+      },
     );
   }
 
@@ -1642,10 +1711,6 @@ class _StudentsTabState extends State<StudentsTab> {
     }).toList();
 
     final loc = AppLocalizations.of(context);
-    final paymentsByStudent = <String, List<MonthlyPayment>>{};
-    for (final pay in PaymentService.instance.allPayments) {
-      paymentsByStudent.putIfAbsent(pay.studentId, () => []).add(pay);
-    }
 
     final halaqahs = HalaqahService.instance.halaqahs;
     final circleCount = halaqahs.isNotEmpty
@@ -1847,7 +1912,7 @@ class _StudentsTabState extends State<StudentsTab> {
               (s) => _buildAdminStudentCard(
                 s,
                 p,
-                paymentsByStudent[s.id] ?? const [],
+                PaymentService.instance.getPaymentsForStudent(s.id),
               ),
             ),
         ],

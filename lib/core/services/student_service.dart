@@ -116,7 +116,7 @@ class StudentService {
         gender: Student.normalizeGender(p['gender']?.toString()),
         avatarUrl: p['avatar_url']?.toString(),
         halaqahId: p['halaqah_id']?.toString(),
-        halaqahName: p['_halaqah_name']?.toString() ?? 'Assigned Halaqah',
+        halaqahName: p['_halaqah_name']?.toString() ?? 'Assigned Class',
         parentId: p['_parent_id']?.toString(),
         parentName: p['_parent_name']?.toString() ?? 'Parent',
         parentPhone: p['_parent_phone']?.toString() ?? '',
@@ -521,7 +521,8 @@ class StudentService {
       final res = await client
           .from('students')
           .select(
-            'id, full_name, age, gender, avatar_url, halaqah_id, current_juz, current_surah, current_ayah, date_of_birth, created_at, '
+            'id, full_name, age, gender, avatar_url, halaqah_id, current_juz, current_surah, current_ayah, date_of_birth, '
+            'enrollment_date, sponsorship_type, monthly_tuition_amount, sponsored_discount_amount, registration_fee_paid, created_at, '
             'halaqahs:halaqah_id(name), '
             'parent_students(parent_id, profiles:parent_id(full_name, phone, email))',
           )
@@ -641,22 +642,32 @@ class StudentService {
 
   /// Get students belonging to a specific Halaqah (Class).
   List<Student> getStudentsForHalaqah(String halaqahName, {String? halaqahId}) {
-    if ((halaqahName.trim().isEmpty ||
-            halaqahName.toLowerCase() == 'assigned halaqah') &&
-        (halaqahId == null || halaqahId.isEmpty)) {
+    final lowerName = halaqahName.trim().toLowerCase();
+    final isPlaceholder = lowerName.isEmpty ||
+        lowerName == 'assigned halaqah' ||
+        lowerName == 'assigned class';
+    if (isPlaceholder && (halaqahId == null || halaqahId.isEmpty)) {
       return [];
     }
     return _students.where((s) {
       if (halaqahId != null && halaqahId.isNotEmpty && s.halaqahId == halaqahId) {
         return true;
       }
-      if (halaqahName.trim().isNotEmpty &&
-          halaqahName.toLowerCase() != 'assigned halaqah') {
-        return s.halaqahName.toLowerCase().contains(halaqahName.toLowerCase()) ||
-            halaqahName.toLowerCase().contains(s.halaqahName.toLowerCase());
+      if (!isPlaceholder) {
+        return s.halaqahName.toLowerCase().contains(lowerName) ||
+            lowerName.contains(s.halaqahName.toLowerCase());
       }
       return false;
     }).toList();
+  }
+
+  /// Get students across multiple classes (used for multi-class / two-shift teachers).
+  List<Student> getStudentsForHalaqahs(Iterable<String> halaqahIds) {
+    final idSet = halaqahIds.where((id) => id.trim().isNotEmpty).toSet();
+    if (idSet.isEmpty) return [];
+    return _students
+        .where((s) => s.halaqahId != null && idSet.contains(s.halaqahId))
+        .toList();
   }
 
   /// Get students for a specific parent.
@@ -719,11 +730,17 @@ class StudentService {
     required int currentSurah,
     required int currentAyah,
     String? halaqahId,
+    DateTime? enrollmentDate,
+    String sponsorshipType = 'none',
+    double monthlyTuitionAmount = 500.0,
+    double sponsoredDiscountAmount = 0.0,
   }) async {
     final studentId = UuidV4.generate();
     final createdAt = DateTime.now();
+    final effectiveEnrollment = enrollmentDate ?? createdAt;
     final createdAtIso = createdAt.toUtc().toIso8601String();
     final cleanGender = Student.normalizeGender(gender);
+    final cleanSponsor = Student.normalizeSponsorshipType(sponsorshipType);
 
     final Map<String, dynamic> insertPayload = {
       'id': studentId,
@@ -733,6 +750,10 @@ class StudentService {
       'current_juz': currentJuz,
       'current_surah': currentSurah,
       'current_ayah': currentAyah,
+      'enrollment_date': effectiveEnrollment.toIso8601String().substring(0, 10),
+      'sponsorship_type': cleanSponsor,
+      'monthly_tuition_amount': monthlyTuitionAmount,
+      'sponsored_discount_amount': sponsoredDiscountAmount,
     };
     if (avatarUrl != null && avatarUrl.isNotEmpty) {
       insertPayload['avatar_url'] = avatarUrl;
@@ -757,8 +778,16 @@ class StudentService {
         currentJuz: currentJuz,
         currentSurah: currentSurah,
         currentAyah: currentAyah,
-        monthlyFeeStatus: 'pending',
-        monthlyFeeAmount: 50.0,
+        monthlyFeeStatus: cleanSponsor == 'full' ? 'paid' : 'pending',
+        monthlyFeeAmount: cleanSponsor == 'full'
+            ? 0.0
+            : (monthlyTuitionAmount -
+                    (cleanSponsor == 'partial' ? sponsoredDiscountAmount : 0.0))
+                .clamp(0.0, double.infinity),
+        enrollmentDate: effectiveEnrollment,
+        sponsorshipType: cleanSponsor,
+        monthlyTuitionAmount: monthlyTuitionAmount,
+        sponsoredDiscountAmount: sponsoredDiscountAmount,
         createdAt: createdAt,
       );
 
@@ -860,10 +889,24 @@ class StudentService {
     required int currentJuz,
     required int currentSurah,
     required int currentAyah,
+    DateTime? enrollmentDate,
+    String? sponsorshipType,
+    double? monthlyTuitionAmount,
+    double? sponsoredDiscountAmount,
+    bool? registrationFeePaid,
   }) async {
     final cleanGender = Student.normalizeGender(gender);
     final resolvedHalaqahId =
         _isValidUuid(halaqahId) ? halaqahId : existing.halaqahId;
+    final nextEnrollment = enrollmentDate ?? existing.enrollmentDate;
+    final nextSponsor = sponsorshipType != null
+        ? Student.normalizeSponsorshipType(sponsorshipType)
+        : existing.sponsorshipType;
+    final nextMonthly = monthlyTuitionAmount ?? existing.monthlyTuitionAmount;
+    final nextDiscount =
+        sponsoredDiscountAmount ?? existing.sponsoredDiscountAmount;
+    final nextRegPaid = registrationFeePaid ?? existing.registrationFeePaid;
+
     final Map<String, dynamic> dbFields = {
       'full_name': fullName.trim(),
       'age': age,
@@ -871,6 +914,11 @@ class StudentService {
       'current_juz': currentJuz,
       'current_surah': currentSurah,
       'current_ayah': currentAyah,
+      'enrollment_date': nextEnrollment.toIso8601String().substring(0, 10),
+      'sponsorship_type': nextSponsor,
+      'monthly_tuition_amount': nextMonthly,
+      'sponsored_discount_amount': nextDiscount,
+      'registration_fee_paid': nextRegPaid,
       if (resolvedHalaqahId != null) 'halaqah_id': resolvedHalaqahId,
       if (avatarUrl != null && avatarUrl.isNotEmpty) 'avatar_url': avatarUrl,
     };
@@ -887,6 +935,11 @@ class StudentService {
         currentJuz: currentJuz,
         currentSurah: currentSurah,
         currentAyah: currentAyah,
+        enrollmentDate: nextEnrollment,
+        sponsorshipType: nextSponsor,
+        monthlyTuitionAmount: nextMonthly,
+        sponsoredDiscountAmount: nextDiscount,
+        registrationFeePaid: nextRegPaid,
       );
       final idx = _students.indexWhere((s) => s.id == existing.id);
       if (idx != -1) {
@@ -1001,7 +1054,7 @@ class StudentService {
             : (status == 'late'
                 ? 'Arrived late'
                 : (status == 'absent'
-                    ? 'Absent from halaqah'
+                    ? 'Absent from class'
                     : 'Excused absence')));
 
     final teacherId = AuthSessionService.instance.userId;
@@ -1145,7 +1198,7 @@ class StudentService {
       await recordDailyAttendance(
         studentId: s.id,
         status: 'present',
-        remarks: 'Attended circle on time',
+        remarks: 'Attended class on time',
         markedBy: markedBy,
         sessionDate: date,
       );

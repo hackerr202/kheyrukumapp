@@ -64,6 +64,17 @@ class _HalaqahManagementSheetState extends State<HalaqahManagementSheet> {
     );
   }
 
+  void _showEditHalaqahDialog(Halaqah halaqah) {
+    showDialog<void>(
+      context: context,
+      builder: (_) => _AddHalaqahDialog(
+        teachers: _teachers,
+        hostMessenger: ScaffoldMessenger.of(context),
+        existingHalaqah: halaqah,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
@@ -107,8 +118,9 @@ class _HalaqahManagementSheetState extends State<HalaqahManagementSheet> {
             separatorBuilder: (_, __) => const SizedBox(height: 12),
             itemBuilder: (ctx, i) {
               final h = halaqahs[i];
-              final studentCount =
-                  StudentService.instance.getStudentsForHalaqah(h.name).length;
+              final studentCount = StudentService.instance
+                  .getStudentsForHalaqah(h.name, halaqahId: h.id)
+                  .length;
 
               return ProCard(
                 padding: const EdgeInsets.all(16),
@@ -127,6 +139,12 @@ class _HalaqahManagementSheetState extends State<HalaqahManagementSheet> {
                               color: p.ink,
                             ),
                           ),
+                        ),
+                        IconButton(
+                          icon: Icon(Icons.edit_outlined,
+                              size: 19, color: p.primary),
+                          tooltip: loc.translate('editClassTitle'),
+                          onPressed: () => _showEditHalaqahDialog(h),
                         ),
                         IconButton(
                           icon: Icon(Icons.delete_outline_rounded,
@@ -199,6 +217,15 @@ class _HalaqahManagementSheetState extends State<HalaqahManagementSheet> {
                       runSpacing: 6,
                       children: [
                         ProStatusPill(
+                          label: h.isAfternoon
+                              ? loc.translate('afternoonShiftLabel')
+                              : loc.translate('morningShiftLabel'),
+                          icon: h.isAfternoon
+                              ? Icons.nights_stay_outlined
+                              : Icons.wb_sunny_outlined,
+                          color: h.isAfternoon ? p.info : p.warning,
+                        ),
+                        ProStatusPill(
                           label: loc.tr('ustazNameLabel', {
                             'name': h.teacherName,
                           }),
@@ -258,10 +285,12 @@ class _HalaqahManagementSheetState extends State<HalaqahManagementSheet> {
 class _AddHalaqahDialog extends StatefulWidget {
   final List<Map<String, dynamic>> teachers;
   final ScaffoldMessengerState hostMessenger;
+  final Halaqah? existingHalaqah;
 
   const _AddHalaqahDialog({
     required this.teachers,
     required this.hostMessenger,
+    this.existingHalaqah,
   });
 
   @override
@@ -274,8 +303,28 @@ class _AddHalaqahDialogState extends State<_AddHalaqahDialog> {
   final _descCtrl = TextEditingController();
   String? _selectedTeacherId;
   String? _selectedTeacherName;
+  String _selectedShift = 'morning';
   bool _isCreating = false;
   bool _didInitLocalizedDefaults = false;
+
+  bool get _isEdit => widget.existingHalaqah != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing = widget.existingHalaqah;
+    if (existing != null) {
+      _nameCtrl.text = existing.name;
+      _scheduleCtrl.text = existing.schedule;
+      _descCtrl.text = existing.description;
+      _selectedShift = Halaqah.normalizeShift(existing.shift);
+      if (existing.teacherId != null && existing.teacherId!.isNotEmpty) {
+        _selectedTeacherId = existing.teacherId;
+        _selectedTeacherName = existing.teacherName;
+      }
+      _didInitLocalizedDefaults = true;
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -301,18 +350,38 @@ class _AddHalaqahDialogState extends State<_AddHalaqahDialog> {
     final name = _nameCtrl.text.trim();
     setState(() => _isCreating = true);
     try {
-      await HalaqahService.instance.createHalaqah(
-        name: name,
-        teacherId: _selectedTeacherId,
-        teacherName: _selectedTeacherName,
-        schedule: _scheduleCtrl.text.trim(),
-        description: _descCtrl.text.trim(),
-      );
+      final existing = widget.existingHalaqah;
+      if (existing != null) {
+        await HalaqahService.instance.updateHalaqah(
+          existing.copyWith(
+            name: name,
+            teacherId: _selectedTeacherId,
+            teacherName: _selectedTeacherName ?? 'Unassigned',
+            clearTeacher: _selectedTeacherId == null,
+            shift: _selectedShift,
+            schedule: _scheduleCtrl.text.trim(),
+            description: _descCtrl.text.trim(),
+          ),
+        );
+      } else {
+        await HalaqahService.instance.createHalaqah(
+          name: name,
+          teacherId: _selectedTeacherId,
+          teacherName: _selectedTeacherName,
+          shift: _selectedShift,
+          schedule: _scheduleCtrl.text.trim(),
+          description: _descCtrl.text.trim(),
+        );
+      }
       if (!mounted) return;
       Navigator.of(context).pop();
       widget.hostMessenger.showSnackBar(
         SnackBar(
-          content: Text(loc.tr('circleCreatedSuccessMsg', {'name': name})),
+          content: Text(
+            existing != null
+                ? loc.translate('classUpdatedSuccessMsg')
+                : loc.tr('circleCreatedSuccessMsg', {'name': name}),
+          ),
           backgroundColor: p.success,
         ),
       );
@@ -337,13 +406,29 @@ class _AddHalaqahDialogState extends State<_AddHalaqahDialog> {
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
     final loc = AppLocalizations.of(context);
+    final teacherIdsInList =
+        widget.teachers.map((t) => t['id']?.toString()).toSet();
+    final safeSelectedTeacherId = teacherIdsInList.contains(_selectedTeacherId)
+        ? _selectedTeacherId
+        : null;
 
     return AlertDialog(
       title: Row(
         children: [
-          Icon(Icons.add_circle_outline_rounded, color: p.primary),
+          Icon(
+            _isEdit
+                ? Icons.edit_outlined
+                : Icons.add_circle_outline_rounded,
+            color: p.primary,
+          ),
           const SizedBox(width: 8),
-          Expanded(child: Text(loc.translate('createStudyCircleTitle'))),
+          Expanded(
+            child: Text(
+              _isEdit
+                  ? loc.translate('editClassTitle')
+                  : loc.translate('createStudyCircleTitle'),
+            ),
+          ),
         ],
       ),
       content: SingleChildScrollView(
@@ -361,8 +446,50 @@ class _AddHalaqahDialogState extends State<_AddHalaqahDialog> {
               ),
             ),
             const SizedBox(height: 12),
+            Text(
+              loc.translate('shiftLabel'),
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: p.inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                ChoiceChip(
+                  avatar: Icon(Icons.wb_sunny_outlined,
+                      size: 16,
+                      color:
+                          _selectedShift == 'morning' ? Colors.white : p.warning),
+                  label: Text(loc.translate('morningShiftLabel')),
+                  selected: _selectedShift == 'morning',
+                  onSelected: _isCreating
+                      ? null
+                      : (v) {
+                          if (v) setState(() => _selectedShift = 'morning');
+                        },
+                ),
+                ChoiceChip(
+                  avatar: Icon(Icons.nights_stay_outlined,
+                      size: 16,
+                      color:
+                          _selectedShift == 'afternoon' ? Colors.white : p.info),
+                  label: Text(loc.translate('afternoonShiftLabel')),
+                  selected: _selectedShift == 'afternoon',
+                  onSelected: _isCreating
+                      ? null
+                      : (v) {
+                          if (v) setState(() => _selectedShift = 'afternoon');
+                        },
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: _selectedTeacherId,
+              value: safeSelectedTeacherId,
               isExpanded: true,
               hint: Text(loc.translate('assignTeacherOptionalHint')),
               items: [
@@ -441,7 +568,11 @@ class _AddHalaqahDialogState extends State<_AddHalaqahDialog> {
                     color: Colors.white,
                   ),
                 )
-              : Text(loc.translate('createCircleAction')),
+              : Text(
+                  _isEdit
+                      ? loc.translate('saveChangesAction')
+                      : loc.translate('createCircleAction'),
+                ),
         ),
       ],
     );

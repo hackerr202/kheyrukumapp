@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/localization/app_localizations.dart';
+import '../../../core/models/halaqah.dart';
 import '../../../core/services/auth_session_service.dart';
+import '../../../core/services/halaqah_service.dart';
 import '../../../core/services/student_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../widgets/pro_ui_kit.dart';
@@ -9,6 +11,7 @@ import '../../admin/invite_codes_bottom_sheet.dart';
 import '../../admin/user_management_screen.dart';
 import '../../announcements/announcements_sheet.dart';
 import '../../announcements/post_announcement_dialog.dart';
+import '../../attendance/admin_teacher_attendance_screen.dart';
 import '../../payments/payments_screen.dart';
 import '../../settings/settings_sheet.dart';
 import 'homework_tab.dart';
@@ -327,6 +330,23 @@ class MoreTab extends StatelessWidget {
                     _buildDivider(p),
                     _buildMenuTile(
                       p: p,
+                      icon: Icons.fact_check_rounded,
+                      iconColor: p.primary,
+                      title: loc.translate('teacherAttendanceTitle'),
+                      subtitle: loc.translate('teacherAttendanceSubtitle'),
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const AdminTeacherAttendanceScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    _buildDivider(p),
+                    _buildMenuTile(
+                      p: p,
                       icon: Icons.vpn_key_rounded,
                       iconColor: p.gold,
                       title: loc.inviteCodes,
@@ -349,9 +369,16 @@ class MoreTab extends StatelessWidget {
                   icon: Icons.school_rounded,
                   iconColor: p.primary,
                   title: loc.studyCircles,
-                  subtitle: loc.tr('rosterAndCurriculumMeta', {
-                    'circle': AuthSessionService.instance.assignedHalaqahName,
-                  }),
+                  subtitle: () {
+                    final classes = HalaqahService.instance
+                        .getHalaqahsForTeacher(AuthSessionService.instance.userId);
+                    final label = classes.isNotEmpty
+                        ? classes.map((Halaqah h) => h.name).join(' • ')
+                        : AuthSessionService.instance.assignedHalaqahName;
+                    return loc.tr('rosterAndCurriculumMeta', {
+                      'circle': label,
+                    });
+                  }(),
                   onTap: () => _showTeacherHalaqahDialog(context),
                 ),
               ),

@@ -146,7 +146,7 @@ class SupabaseService {
         return 'A record with this information already exists.';
       }
       if (code == '23503' || lowerMsg.contains('foreign key')) {
-        return 'The referenced item (study circle, parent, or teacher) was not found.';
+        return 'The referenced item (class, parent, or teacher) was not found.';
       }
       if (code == '23502' || lowerMsg.contains('not-null constraint') || lowerMsg.contains('null value in column')) {
         return 'Please fill in all required fields.';
@@ -191,7 +191,7 @@ class SupabaseService {
       return 'A record with this information already exists.';
     }
     if (lower.contains('23503') || lower.contains('foreign key constraint')) {
-      return 'The referenced item (study circle, parent, or teacher) was not found.';
+      return 'The referenced item (class, parent, or teacher) was not found.';
     }
     if (lower.contains('23502') || lower.contains('not-null constraint') || lower.contains('null value in column')) {
       return 'Please fill in all required fields.';

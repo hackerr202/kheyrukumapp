@@ -924,11 +924,18 @@ class _MessagesTabState extends State<MessagesTab> {
   void _showTeacherMessageParentSheet(BuildContext context) {
     final p = AppColors.of(context);
     final loc = AppLocalizations.of(context);
-    final assignedHalaqah = AuthSessionService.instance.assignedHalaqahName;
-    final classStudents = StudentService.instance.getStudentsForHalaqah(
-      assignedHalaqah,
-      halaqahId: AuthSessionService.instance.assignedHalaqahId,
-    );
+    final teacherId = AuthSessionService.instance.userId;
+    final myClasses = HalaqahService.instance.getHalaqahsForTeacher(teacherId);
+    final assignedHalaqah = myClasses.isNotEmpty
+        ? myClasses.map((h) => h.name).join(' • ')
+        : AuthSessionService.instance.assignedHalaqahName;
+    final classStudents = myClasses.isNotEmpty
+        ? StudentService.instance
+            .getStudentsForHalaqahs(myClasses.map((h) => h.id))
+        : StudentService.instance.getStudentsForHalaqah(
+            assignedHalaqah,
+            halaqahId: AuthSessionService.instance.assignedHalaqahId,
+          );
 
     showModalBottomSheet(
       context: context,
@@ -1037,10 +1044,12 @@ class _MessagesTabState extends State<MessagesTab> {
                                   ),
                                 ),
                                 Text(
-                                  loc.tr('studentContactMeta', {
-                                    'name': student.fullName,
-                                    'phone': student.parentPhone,
-                                  }),
+                                  myClasses.length > 1
+                                      ? '${student.fullName} • ${student.halaqahName} • ${student.parentPhone}'
+                                      : loc.tr('studentContactMeta', {
+                                          'name': student.fullName,
+                                          'phone': student.parentPhone,
+                                        }),
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     fontSize: 11.5,
