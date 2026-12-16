@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/localization/locale_notifier.dart';
@@ -27,27 +29,108 @@ class _AuthScreenState extends State<AuthScreen> {
 
   final _inviteCodeCtrl = TextEditingController();
   final _nameCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
   bool _isInviteVerified = false;
   String? _verifiedRole;
+
+  bool _isAwaitingEmailOtp = false;
+  String _pendingVerificationEmail = '';
+  String? _pendingInviteCode;
+  String? _pendingFullName;
+  bool _isResendingCode = false;
+  int _resendCooldownSeconds = 0;
+  int _authCooldownSeconds = 0;
+  Timer? _cooldownTimer;
 
   bool _isLoading = false;
   String? _errorMessage;
 
-  static const String phonePrimary = '+251943422222';
   static const String phoneSecondary = '+251913494428';
   static const String telegramLink = 'https://t.me/+251943422222';
   static const String whatsappLink = 'https://wa.me/251943422222';
 
   @override
+  void initState() {
+    super.initState();
+    if (!AuthSessionService.instance.isAuthenticated) {
+      unawaited(SupabaseService.instance.prepareForFreshAuth());
+    }
+  }
+
+  @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _emailCtrl.dispose();
     _passwordCtrl.dispose();
     _inviteCodeCtrl.dispose();
     _nameCtrl.dispose();
+    _otpCtrl.dispose();
     super.dispose();
   }
 
+  void _startCooldownTicker() {
+    if (_cooldownTimer?.isActive == true) return;
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldownSeconds <= 0 && _authCooldownSeconds <= 0) {
+        timer.cancel();
+        return;
+      }
+      setState(() {
+        if (_resendCooldownSeconds > 0) _resendCooldownSeconds--;
+        if (_authCooldownSeconds > 0) _authCooldownSeconds--;
+      });
+      if (_resendCooldownSeconds <= 0 && _authCooldownSeconds <= 0) {
+        timer.cancel();
+      }
+    });
+  }
+
+  void _enterEmailOtpStep({
+    required String email,
+    String? inviteCode,
+    String? fullName,
+    int initialResendCooldown = 0,
+    String? infoMessage,
+  }) {
+    setState(() {
+      _isAwaitingEmailOtp = true;
+      _isSignUpMode = false;
+      _isInviteVerified = false;
+      _pendingVerificationEmail = email.trim();
+      _pendingInviteCode = inviteCode;
+      _pendingFullName = fullName;
+      _otpCtrl.clear();
+      _errorMessage = null;
+      if (initialResendCooldown > 0) {
+        _resendCooldownSeconds = initialResendCooldown;
+      }
+    });
+    if (initialResendCooldown > 0) {
+      _startCooldownTicker();
+    }
+    if (infoMessage != null && infoMessage.isNotEmpty) {
+      _showSuccessSnackBar(infoMessage);
+    }
+  }
+
+  void _showSuccessSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: AppColors.pinePrimary,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 5),
+      ),
+    );
+  }
+
   Future<void> _handleSignIn() async {
+    if (_isLoading || _authCooldownSeconds > 0) return;
     final loc = AppLocalizations.of(context);
     final email = _emailCtrl.text.trim();
     final password = _passwordCtrl.text;
@@ -78,8 +161,26 @@ class _AuthScreenState extends State<AuthScreen> {
         return;
       }
       Navigator.of(context).pushReplacementNamed(AppRoutes.dashboard);
+    } else if (res['requiresEmailVerification'] == true) {
+      _enterEmailOtpStep(
+        email: (res['email']?.toString() ?? email),
+        initialResendCooldown: 0,
+        infoMessage: loc.translate('emailNotVerifiedOtpMsg'),
+      );
+    } else if (res['isRateLimited'] == true) {
+      final isEmailLimit = res['rateLimitType'] == 'email';
+      final waitSeconds = (res['retryAfterSeconds'] as int?) ?? 30;
+      setState(() {
+        _authCooldownSeconds = waitSeconds;
+      });
+      _startCooldownTicker();
+      _showToast(
+        loc.translate(
+          isEmailLimit ? 'tooManyEmailRequestsMsg' : 'tooManyLoginAttemptsMsg',
+        ),
+      );
     } else {
-      final msg = res['message'] ?? loc.translate('signInFailedMsg');
+      final msg = res['message']?.toString() ?? loc.translate('signInFailedMsg');
       _showToast(msg);
     }
   }
@@ -116,6 +217,7 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _handleCreateAccount() async {
+    if (_isLoading || _authCooldownSeconds > 0) return;
     final loc = AppLocalizations.of(context);
     final name = _nameCtrl.text.trim();
     final email = _emailCtrl.text.trim();
@@ -148,22 +250,13 @@ class _AuthScreenState extends State<AuthScreen> {
 
     if (res['success'] == true) {
       if (res['requiresEmailVerification'] == true) {
-        if (mounted) {
-          setState(() {
-            _isSignUpMode = false;
-            _isInviteVerified = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                res['message'] ?? loc.translate('accountCreatedVerifyEmailMsg'),
-              ),
-              backgroundColor: AppColors.pinePrimary,
-              behavior: SnackBarBehavior.floating,
-              duration: const Duration(seconds: 6),
-            ),
-          );
-        }
+        _enterEmailOtpStep(
+          email: res['email']?.toString() ?? email,
+          inviteCode: res['inviteCode']?.toString() ?? _inviteCodeCtrl.text.trim(),
+          fullName: res['fullName']?.toString() ?? name,
+          initialResendCooldown: (res['cooldownSeconds'] as int?) ?? 60,
+          infoMessage: loc.translate('accountCreatedVerifyEmailMsg'),
+        );
         return;
       }
 
@@ -171,8 +264,104 @@ class _AuthScreenState extends State<AuthScreen> {
       if (mounted) {
         Navigator.of(context).pushReplacementNamed(AppRoutes.dashboard);
       }
+    } else if (res['isRateLimited'] == true) {
+      final isEmailLimit = res['rateLimitType'] == 'email';
+      final waitSeconds = (res['retryAfterSeconds'] as int?) ?? 30;
+      setState(() {
+        _authCooldownSeconds = waitSeconds;
+        if (isEmailLimit) _resendCooldownSeconds = waitSeconds;
+      });
+      _startCooldownTicker();
+      _showToast(
+        loc.translate(
+          isEmailLimit ? 'tooManyEmailRequestsMsg' : 'tooManyLoginAttemptsMsg',
+        ),
+      );
     } else {
-      _showToast(res['message'] ?? loc.translate('registrationFailedMsg'));
+      _showToast(
+        res['message']?.toString() ?? loc.translate('registrationFailedMsg'),
+      );
+    }
+  }
+
+  Future<void> _handleVerifyEmailOtp() async {
+    if (_isLoading || _authCooldownSeconds > 0) return;
+    final loc = AppLocalizations.of(context);
+    final code = _otpCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (code.length < 6 || code.length > 8) {
+      _showToast(loc.translate('enterValidOtpCodeMsg'));
+      return;
+    }
+
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    final res = await SupabaseService.instance.verifyEmailOtp(
+      email: _pendingVerificationEmail,
+      token: code,
+      inviteCode: _pendingInviteCode,
+      fullName: _pendingFullName,
+    );
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (res['success'] == true) {
+      final active = await AuthSessionService.instance.syncFromSupabaseProfile();
+      if (!mounted) return;
+      if (!active || !SupabaseService.instance.isAuthenticated) {
+        _showToast(loc.translate('suspendedInactiveMsg'));
+        return;
+      }
+      Navigator.of(context).pushReplacementNamed(AppRoutes.dashboard);
+    } else if (res['isInvalidOtp'] == true) {
+      _showToast(loc.translate('invalidOrExpiredOtpMsg'));
+    } else if (res['isRateLimited'] == true) {
+      final waitSeconds = (res['retryAfterSeconds'] as int?) ?? 30;
+      setState(() => _authCooldownSeconds = waitSeconds);
+      _startCooldownTicker();
+      _showToast(loc.translate('tooManyLoginAttemptsMsg'));
+    } else {
+      _showToast(res['message']?.toString() ?? loc.translate('signInFailedMsg'));
+    }
+  }
+
+  Future<void> _handleResendEmailOtp() async {
+    if (_isResendingCode || _resendCooldownSeconds > 0) return;
+    final loc = AppLocalizations.of(context);
+
+    setState(() {
+      _isResendingCode = true;
+      _errorMessage = null;
+    });
+
+    final res = await SupabaseService.instance.resendVerificationEmail(
+      _pendingVerificationEmail,
+    );
+
+    if (!mounted) return;
+    setState(() => _isResendingCode = false);
+
+    if (res['success'] == true) {
+      setState(() {
+        _resendCooldownSeconds = (res['cooldownSeconds'] as int?) ?? 60;
+      });
+      _startCooldownTicker();
+      _showSuccessSnackBar(loc.translate('verificationCodeSentMsg'));
+    } else {
+      final waitSeconds = res['retryAfterSeconds'] as int?;
+      if (waitSeconds != null && waitSeconds > 0) {
+        setState(() => _resendCooldownSeconds = waitSeconds);
+        _startCooldownTicker();
+      }
+      _showToast(
+        res['isRateLimited'] == true
+            ? loc.translate('tooManyEmailRequestsMsg')
+            : (res['message']?.toString() ??
+                loc.translate('registrationFailedMsg')),
+      );
     }
   }
 
@@ -510,17 +699,19 @@ class _AuthScreenState extends State<AuthScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        ProSegmentedControl(
-                          labels: [loc.signIn, loc.joinWithCode],
-                          selectedIndex: _isSignUpMode ? 1 : 0,
-                          onChanged: (idx) {
-                            setState(() {
-                              _isSignUpMode = idx == 1;
-                              _errorMessage = null;
-                            });
-                          },
-                        ),
-                        const SizedBox(height: 20),
+                        if (!_isAwaitingEmailOtp) ...[
+                          ProSegmentedControl(
+                            labels: [loc.signIn, loc.joinWithCode],
+                            selectedIndex: _isSignUpMode ? 1 : 0,
+                            onChanged: (idx) {
+                              setState(() {
+                                _isSignUpMode = idx == 1;
+                                _errorMessage = null;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 20),
+                        ],
 
                         if (_errorMessage != null) ...[
                           Container(
@@ -529,10 +720,10 @@ class _AuthScreenState extends State<AuthScreen> {
                               vertical: 10,
                             ),
                             decoration: BoxDecoration(
-                              color: p.danger.withOpacity(0.10),
+                              color: p.danger.withValues(alpha: 0.10),
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(
-                                color: p.danger.withOpacity(0.35),
+                                color: p.danger.withValues(alpha: 0.35),
                               ),
                             ),
                             child: Row(
@@ -563,9 +754,11 @@ class _AuthScreenState extends State<AuthScreen> {
 
                         AnimatedSwitcher(
                           duration: const Duration(milliseconds: 260),
-                          child: _isSignUpMode
-                              ? _buildSignUpForm(p)
-                              : _buildLoginForm(p),
+                          child: _isAwaitingEmailOtp
+                              ? _buildEmailOtpForm(p)
+                              : (_isSignUpMode
+                                  ? _buildSignUpForm(p)
+                                  : _buildLoginForm(p)),
                         ),
                       ],
                     ),
@@ -667,9 +860,178 @@ class _AuthScreenState extends State<AuthScreen> {
         const SizedBox(height: 16),
         _buildPrimaryCta(
           p: p,
-          title: loc.signIn,
+          title: _authCooldownSeconds > 0
+              ? loc.tr('waitSecondsCta', {'seconds': '$_authCooldownSeconds'})
+              : loc.signIn,
           isLoading: _isLoading,
+          isDisabled: _authCooldownSeconds > 0,
           onTap: _handleSignIn,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEmailOtpForm(AppPalette p) {
+    final loc = AppLocalizations.of(context);
+    return Column(
+      key: const ValueKey('otp_verify_form'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: p.primary.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: p.primary.withValues(alpha: 0.25)),
+              ),
+              child: Icon(
+                Icons.mark_email_read_outlined,
+                color: p.primary,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    loc.translate('verifyEmailOtpTitle'),
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: p.ink,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    loc.tr('verifyEmailOtpSubtitle', {
+                      'email': _pendingVerificationEmail,
+                    }),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: p.inkSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 20),
+        Text(
+          loc.translate('verificationCodeLabel'),
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: p.inkSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _otpCtrl,
+          keyboardType: TextInputType.number,
+          textAlign: TextAlign.center,
+          maxLength: 8,
+          autofillHints: const [AutofillHints.oneTimeCode],
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: TextStyle(
+            color: p.ink,
+            fontSize: 24,
+            fontWeight: FontWeight.w800,
+            letterSpacing: 8,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+          decoration: InputDecoration(
+            counterText: '',
+            hintText: loc.translate('verificationCodeHint'),
+            hintStyle: TextStyle(
+              color: p.inkMuted.withValues(alpha: 0.45),
+              fontSize: 22,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 8,
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 16,
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        _buildPrimaryCta(
+          p: p,
+          title: _authCooldownSeconds > 0
+              ? loc.tr('waitSecondsCta', {'seconds': '$_authCooldownSeconds'})
+              : loc.translate('verifyCodeCta'),
+          isLoading: _isLoading,
+          isDisabled: _authCooldownSeconds > 0,
+          onTap: _handleVerifyEmailOtp,
+        ),
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            TextButton(
+              onPressed: (_isResendingCode || _resendCooldownSeconds > 0)
+                  ? null
+                  : _handleResendEmailOtp,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: _isResendingCode
+                  ? SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        valueColor: AlwaysStoppedAnimation<Color>(p.primary),
+                      ),
+                    )
+                  : Text(
+                      _resendCooldownSeconds > 0
+                          ? loc.tr('resendCodeInSec', {
+                              'seconds': '$_resendCooldownSeconds',
+                            })
+                          : loc.translate('resendCodeCta'),
+                      style: TextStyle(
+                        color: _resendCooldownSeconds > 0
+                            ? p.inkMuted
+                            : p.primary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+            ),
+            TextButton(
+              onPressed: _isLoading
+                  ? null
+                  : () {
+                      setState(() {
+                        _isAwaitingEmailOtp = false;
+                        _otpCtrl.clear();
+                        _errorMessage = null;
+                      });
+                    },
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                loc.translate('backToSignIn'),
+                style: TextStyle(
+                  color: p.inkSecondary,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -858,30 +1220,39 @@ class _AuthScreenState extends State<AuthScreen> {
     required AppPalette p,
     required String title,
     required bool isLoading,
+    bool isDisabled = false,
     required VoidCallback onTap,
   }) {
+    final blocked = isLoading || isDisabled;
     return Container(
       height: 52,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        gradient: const LinearGradient(
-          colors: [AppColors.pineRich, AppColors.pinePrimary],
+        gradient: LinearGradient(
+          colors: isDisabled
+              ? [
+                  AppColors.pineRich.withValues(alpha: 0.55),
+                  AppColors.pinePrimary.withValues(alpha: 0.55),
+                ]
+              : const [AppColors.pineRich, AppColors.pinePrimary],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.pinePrimary.withOpacity(0.28),
-            blurRadius: 14,
-            offset: const Offset(0, 6),
-          ),
-        ],
+        boxShadow: isDisabled
+            ? const []
+            : [
+                BoxShadow(
+                  color: AppColors.pinePrimary.withValues(alpha: 0.28),
+                  blurRadius: 14,
+                  offset: const Offset(0, 6),
+                ),
+              ],
       ),
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: isLoading ? null : onTap,
+          onTap: blocked ? null : onTap,
           child: Center(
             child: isLoading
                 ? SizedBox(

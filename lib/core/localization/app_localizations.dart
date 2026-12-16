@@ -829,7 +829,29 @@ class AppLocalizations {
       'completeAllFieldsMsg': 'Please complete all fields.',
       'passwordMin6Msg': 'Password must be at least 6 characters.',
       'accountCreatedVerifyEmailMsg':
-          'Account created! Please verify your email before logging in.',
+          'Account created! Enter the verification code sent to your email.',
+      'verifyEmailOtpTitle': 'Verify Your Email',
+      'verifyEmailOtpSubtitle':
+          'Enter the 6-digit verification code sent to {email}',
+      'verificationCodeLabel': 'Verification Code',
+      'verificationCodeHint': '123456',
+      'enterValidOtpCodeMsg':
+          'Please enter the numeric verification code sent to your email.',
+      'verifyCodeCta': 'Verify Code',
+      'resendCodeCta': 'Resend Code',
+      'resendCodeInSec': 'Resend Code ({seconds}s)',
+      'verificationCodeSentMsg':
+          'Verification code sent! Please check your email inbox.',
+      'backToSignIn': 'Back to Sign In',
+      'emailNotVerifiedOtpMsg':
+          'Your email is not verified yet. Enter your verification code or tap Resend Code.',
+      'waitSecondsCta': 'Wait {seconds}s...',
+      'tooManyLoginAttemptsMsg':
+          'Too many sign-in attempts from this network. Please wait a moment and try again.',
+      'tooManyEmailRequestsMsg':
+          'A verification code was recently sent. Please wait before requesting another code.',
+      'invalidOrExpiredOtpMsg':
+          'This verification code is invalid or has expired. Tap Resend Code to get a new one.',
       'resetPasswordAdminMsg':
           'Please contact your center administrator or Ustaz to reset your password.',
       'failedUploadVoiceCloudMsg':
@@ -1870,7 +1892,29 @@ class AppLocalizations {
       'completeAllFieldsMsg': 'يُرجى إكمال جميع الحقول.',
       'passwordMin6Msg': 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
       'accountCreatedVerifyEmailMsg':
-          'تم إنشاء الحساب! يُرجى تأكيد بريدك الإلكتروني قبل تسجيل الدخول.',
+          'تم إنشاء الحساب! أدخل رمز التحقق المرسل إلى بريدك الإلكتروني.',
+      'verifyEmailOtpTitle': 'تحقق من بريدك الإلكتروني',
+      'verifyEmailOtpSubtitle':
+          'أدخل رمز التحقق المكون من 6 أرقام المرسل إلى {email}',
+      'verificationCodeLabel': 'رمز التحقق',
+      'verificationCodeHint': '123456',
+      'enterValidOtpCodeMsg':
+          'يُرجى إدخال رمز التحقق الرقمي المرسل إلى بريدك الإلكتروني.',
+      'verifyCodeCta': 'تأكيد الرمز',
+      'resendCodeCta': 'إعادة إرسال الرمز',
+      'resendCodeInSec': 'إعادة الإرسال ({seconds}ث)',
+      'verificationCodeSentMsg':
+          'تم إرسال رمز التحقق! يُرجى فحص صندوق الوارد.',
+      'backToSignIn': 'العودة لتسجيل الدخول',
+      'emailNotVerifiedOtpMsg':
+          'لم يتم تأكيد بريدك الإلكتروني بعد. أدخل رمز التحقق أو اضغط على إعادة إرسال الرمز.',
+      'waitSecondsCta': 'انتظر {seconds}ث...',
+      'tooManyLoginAttemptsMsg':
+          'تمت محاولات تسجيل دخول كثيرة من هذه الشبكة. يُرجى الانتظار قليلاً ثم المحاولة مجدداً.',
+      'tooManyEmailRequestsMsg':
+          'تم إرسال رمز تحقق مؤخراً. يُرجى الانتظار قبل طلب رمز جديد.',
+      'invalidOrExpiredOtpMsg':
+          'رمز التحقق غير صالح أو منتهي الصلاحية. اضغط على إعادة إرسال الرمز للحصول على رمز جديد.',
       'resetPasswordAdminMsg':
           'يُرجى التواصل مع مدير المركز أو الأستاذ لإعادة تعيين كلمة المرور.',
       'failedUploadVoiceCloudMsg':
@@ -2906,7 +2950,29 @@ class AppLocalizations {
       'completeAllFieldsMsg': 'እባክዎ ሁሉንም ክፍተቶች ይሙሉ።',
       'passwordMin6Msg': 'የይለፍ ቃል ቢያንስ 6 ፊደላት ወይም አኃዞች መሆን አለበት።',
       'accountCreatedVerifyEmailMsg':
-          'መለያው ተፈጥሯል! እባክዎ ከመግባትዎ በፊት ኢሜይልዎን ያረጋግጡ።',
+          'መለያው ተፈጥሯል! ወደ ኢሜይልዎ የተላከውን የማረጋገጫ ኮድ ያስገቡ።',
+      'verifyEmailOtpTitle': 'ኢሜይልዎን ያረጋግጡ',
+      'verifyEmailOtpSubtitle':
+          'ወደ {email} የተላከውን ባለ 6 አኃዝ የማረጋገጫ ኮድ ያስገቡ',
+      'verificationCodeLabel': 'የማረጋገጫ ኮድ',
+      'verificationCodeHint': '123456',
+      'enterValidOtpCodeMsg':
+          'እባክዎ ወደ ኢሜይልዎ የተላከውን የአኃዝ ማረጋገጫ ኮድ ያስገቡ።',
+      'verifyCodeCta': 'ኮድ አረጋግጥ',
+      'resendCodeCta': 'ኮድ እንደገና ላክ',
+      'resendCodeInSec': 'እንደገና ላክ ({seconds}ሰ)',
+      'verificationCodeSentMsg':
+          'የማረጋገጫ ኮድ ተልኳል! እባክዎ የኢሜይል መልዕክት ሳጥንዎን ይመልከቱ።',
+      'backToSignIn': 'ወደ መግቢያ ተመለስ',
+      'emailNotVerifiedOtpMsg':
+          'ኢሜይልዎ ገና አልተረጋገጠም። የማረጋገጫ ኮድዎን ያስገቡ ወይም ኮድ እንደገና ላክን ይጫኑ።',
+      'waitSecondsCta': 'ይጠብቁ {seconds}ሰ...',
+      'tooManyLoginAttemptsMsg':
+          'ከዚህ አውታረ መረብ በጣም ብዙ የመግባት ሙከራዎች ተደርገዋል። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።',
+      'tooManyEmailRequestsMsg':
+          'የማረጋገጫ ኮድ በቅርቡ ተልኳል። ሌላ ኮድ ከመጠየቅዎ በፊት እባክዎ ይጠብቁ።',
+      'invalidOrExpiredOtpMsg':
+          'ይህ የማረጋገጫ ኮድ ልክ ያልሆነ ወይም ጊዜው ያለፈበት ነው። አዲስ ኮድ ለማግኘት እንደገና ላክን ይጫኑ።',
       'resetPasswordAdminMsg':
           'የይለፍ ቃልዎን ዳግም ለማስጀመር እባክዎ የማዕከሉን አስተዳዳሪ ወይም ኡስታዝን ያነጋግሩ።',
       'failedUploadVoiceCloudMsg': 'የድምፅ መልዕክቱን ወደ ደመና መጫን አልተቻለም።',

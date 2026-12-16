@@ -22,6 +22,10 @@ class SupabaseService {
   static bool _isInitialized = false;
   static String? _initializationError;
   static Future<void>? _initFuture;
+  static const int _otpResendCooldownSeconds = 60;
+
+  bool _authRequestInFlight = false;
+  final Map<String, DateTime> _lastOtpSentByEmail = {};
 
   /// Check if Supabase is initialized, and attempt on-demand retry if needed
   static Future<bool> ensureInitialized() async {
@@ -210,11 +214,57 @@ class SupabaseService {
     }
 
     // 3. Auth error patterns
+    if (e is AuthApiException) {
+      final code = (e.code ?? '').trim().toLowerCase();
+      final msg = e.message.trim();
+      final lowerMsg = msg.toLowerCase();
+      final status = (e.statusCode ?? '').trim();
+
+      if (code == 'invalid_credentials' ||
+          lowerMsg.contains('invalid login credentials') ||
+          lowerMsg.contains('invalid credentials')) {
+        return 'Incorrect email or password. Please check your details and try again.';
+      }
+      if (code == 'email_not_confirmed' || lowerMsg.contains('email not confirmed')) {
+        return 'Your email is not verified yet. Enter the verification code sent to your email or tap Resend Code.';
+      }
+      if (code == 'over_email_send_rate_limit' ||
+          lowerMsg.contains('email rate limit') ||
+          lowerMsg.contains('only request this after')) {
+        return 'A verification code was recently sent. Please wait before requesting another code.';
+      }
+      if (status == '429' ||
+          code == 'over_request_rate_limit' ||
+          lowerMsg.contains('rate limit') ||
+          lowerMsg.contains('too many requests')) {
+        return 'Too many sign-in attempts from this network. Please wait a moment and try again.';
+      }
+      if (code == 'otp_expired' ||
+          lowerMsg.contains('token has expired') ||
+          (lowerMsg.contains('otp') &&
+              (lowerMsg.contains('invalid') || lowerMsg.contains('expired')))) {
+        return 'This verification code is invalid or has expired. Tap Resend Code to get a new one.';
+      }
+      if (code == 'user_already_exists' ||
+          code == 'email_exists' ||
+          lowerMsg.contains('user already registered') ||
+          lowerMsg.contains('already in use')) {
+        return 'An account with this email already exists. Please log in instead.';
+      }
+      if (msg.isNotEmpty) {
+        return msg;
+      }
+    }
+
     if (lower.contains('invalid login credentials') || lower.contains('invalid credentials')) {
       return 'Incorrect email or password. Please check your details and try again.';
     }
     if (lower.contains('email not confirmed')) {
-      return 'Your email is not verified yet. Please check your inbox for the confirmation link.';
+      return 'Your email is not verified yet. Enter the verification code sent to your email or tap Resend Code.';
+    }
+    if (lower.contains('token has expired') ||
+        (lower.contains('otp') && (lower.contains('invalid') || lower.contains('expired')))) {
+      return 'This verification code is invalid or has expired. Tap Resend Code to get a new one.';
     }
     if (lower.contains('user already registered') || lower.contains('already in use')) {
       return 'An account with this email already exists. Please log in instead.';
@@ -224,8 +274,11 @@ class SupabaseService {
         return 'Password must be at least 6 characters long.';
       }
     }
+    if (lower.contains('email rate limit') || lower.contains('only request this after')) {
+      return 'A verification code was recently sent. Please wait before requesting another code.';
+    }
     if (lower.contains('rate limit') || lower.contains('too many requests')) {
-      return 'Too many attempts. Please wait a moment before trying again.';
+      return 'Too many sign-in attempts from this network. Please wait a moment and try again.';
     }
     if (lower.contains('jwt expired') || lower.contains('token expired') || lower.contains('session expired')) {
       return 'Your session has expired. Please sign in again.';
@@ -277,6 +330,155 @@ class SupabaseService {
     return cleaned.isNotEmpty ? cleaned : 'An unexpected error occurred. Please try again.';
   }
 
+  /// Extracts retry cooldown seconds from GoTrue rate-limit messages (clamped 5..120s).
+  static int? parseRetryAfterSeconds(dynamic e) {
+    final text = e is AuthException ? e.message : (e?.toString() ?? '');
+    final afterMatch =
+        RegExp(r'after\s+(\d+)\s+second', caseSensitive: false).firstMatch(text);
+    final genericMatch = afterMatch ??
+        RegExp(r'(\d+)\s*s(?:ec|econd)', caseSensitive: false).firstMatch(text);
+    if (genericMatch != null) {
+      final parsed = int.tryParse(genericMatch.group(1) ?? '');
+      if (parsed != null && parsed > 0) {
+        return parsed.clamp(5, 120);
+      }
+    }
+    return null;
+  }
+
+  /// Parses typed auth exceptions into structured UI flags + clean user messages.
+  static Map<String, dynamic> describeAuthError(dynamic e) {
+    final code = e is AuthApiException ? (e.code ?? '').trim().toLowerCase() : '';
+    final statusCode =
+        e is AuthApiException ? (e.statusCode ?? '').trim() : '';
+    final rawMessage = e is AuthException ? e.message.trim() : e.toString();
+    final lowerMsg = rawMessage.toLowerCase();
+
+    debugPrint(
+      '[SupabaseService] Auth error: type=${e.runtimeType}, code=$code, statusCode=$statusCode, message=$rawMessage',
+    );
+
+    if (code == 'email_not_confirmed' ||
+        lowerMsg.contains('email not confirmed')) {
+      return {
+        'requiresEmailVerification': true,
+        'message':
+            'Your email is not verified yet. Enter the verification code sent to your email or tap Resend Code.',
+      };
+    }
+
+    if (code == 'over_email_send_rate_limit' ||
+        lowerMsg.contains('email rate limit') ||
+        lowerMsg.contains('only request this after')) {
+      return {
+        'isRateLimited': true,
+        'rateLimitType': 'email',
+        'retryAfterSeconds': parseRetryAfterSeconds(e) ?? _otpResendCooldownSeconds,
+        'message':
+            'A verification code was recently sent. Please wait before requesting another code.',
+      };
+    }
+
+    if (statusCode == '429' ||
+        code == 'over_request_rate_limit' ||
+        lowerMsg.contains('rate limit') ||
+        lowerMsg.contains('too many requests')) {
+      return {
+        'isRateLimited': true,
+        'rateLimitType': 'auth',
+        'retryAfterSeconds': parseRetryAfterSeconds(e) ?? 30,
+        'message':
+            'Too many sign-in attempts from this network. Please wait a moment and try again.',
+      };
+    }
+
+    if (code == 'otp_expired' ||
+        lowerMsg.contains('token has expired') ||
+        (lowerMsg.contains('otp') &&
+            (lowerMsg.contains('invalid') || lowerMsg.contains('expired')))) {
+      return {
+        'isInvalidOtp': true,
+        'message':
+            'This verification code is invalid or has expired. Tap Resend Code to get a new one.',
+      };
+    }
+
+    return {'message': cleanErrorMessage(e)};
+  }
+
+  /// Stops background token auto-refresh and clears any stale local session
+  /// without issuing network requests, preventing `/auth/v1/token` rate-limit loops.
+  Future<void> prepareForFreshAuth() async {
+    if (!_isInitialized || client == null) return;
+    try {
+      client!.auth.stopAutoRefresh();
+    } catch (_) {}
+
+    if (client!.auth.currentSession != null || currentUser != null) {
+      try {
+        await client!.auth.signOut(scope: SignOutScope.local);
+      } catch (e) {
+        debugPrint('[SupabaseService] Local session reset note: $e');
+      }
+    }
+  }
+
+  /// Redeems any pending invitation code for an authenticated user whose profile
+  /// has not been created yet.
+  Future<Map<String, dynamic>> _redeemPendingInviteIfNeeded({
+    required User user,
+    String? fallbackInviteCode,
+    String? fallbackFullName,
+    String? fallbackEmail,
+    String? fallbackPhone,
+  }) async {
+    final existingProfile = await getUserProfile();
+    if (existingProfile != null) {
+      return {'success': true, 'role': existingProfile['role']};
+    }
+
+    final pendingInvite = (fallbackInviteCode?.trim().isNotEmpty == true
+            ? fallbackInviteCode!.trim()
+            : (user.userMetadata?['invite_code']?.toString().trim() ?? ''))
+        .toUpperCase();
+
+    if (pendingInvite.isEmpty) {
+      return {'success': true};
+    }
+
+    final resolvedName = (fallbackFullName?.trim().isNotEmpty == true
+            ? fallbackFullName!.trim()
+            : (user.userMetadata?['full_name']?.toString().trim() ?? 'User'));
+    final resolvedEmail =
+        user.email?.trim().isNotEmpty == true ? user.email!.trim() : (fallbackEmail?.trim() ?? '');
+    final resolvedPhone = (fallbackPhone?.trim().isNotEmpty == true
+        ? fallbackPhone!.trim()
+        : user.userMetadata?['phone']?.toString().trim());
+
+    final res = await client!.rpc('consume_invitation_code', params: {
+      'p_code': pendingInvite,
+      'p_user_id': user.id,
+      'p_full_name': resolvedName,
+      'p_email': resolvedEmail,
+      'p_phone': resolvedPhone,
+    });
+
+    if (res is Map && res['success'] == false) {
+      try {
+        await client?.auth.signOut(scope: SignOutScope.local);
+      } catch (_) {}
+      return {
+        'success': false,
+        'message': res['message']?.toString() ?? 'Invitation code could not be redeemed.',
+      };
+    }
+
+    return {
+      'success': true,
+      if (res is Map && res['role'] != null) 'role': res['role'],
+    };
+  }
+
   /// 2. Register new Parent or Teacher using an Invitation Code + Email + Password
   /// Pre-validates invite code BEFORE creating auth.users account and binds via authenticated RPC.
   Future<Map<String, dynamic>> registerWithInviteCode({
@@ -286,6 +488,13 @@ class SupabaseService {
     required String password,
     String? phone,
   }) async {
+    if (_authRequestInFlight) {
+      return {
+        'success': false,
+        'message': 'Please wait for the current request to finish.',
+      };
+    }
+
     if (!ConnectivityService.instance.isOnline &&
         !await ConnectivityService.instance.checkNow()) {
       return {
@@ -298,22 +507,27 @@ class SupabaseService {
       return {'success': false, 'message': 'Unable to connect to Supabase: ${_initializationError ?? "offline"}'};
     }
 
-    final cleanCode = code.trim().toUpperCase();
-    final check = await checkInviteCode(cleanCode);
-    if (check['valid'] != true) {
-      return {
-        'success': false,
-        'message': check['message'] ?? 'Invite code is invalid, expired, or already used.',
-      };
-    }
-
+    _authRequestInFlight = true;
     try {
+      final cleanCode = code.trim().toUpperCase();
+      final cleanEmail = email.trim();
+      final cleanName = fullName.trim();
+      final check = await checkInviteCode(cleanCode);
+      if (check['valid'] != true) {
+        return {
+          'success': false,
+          'message': check['message'] ?? 'Invite code is invalid, expired, or already used.',
+        };
+      }
+
+      await prepareForFreshAuth();
+
       // Step A: Create user in Supabase Auth (save pending invite metadata for confirmed-email flow)
       final authResponse = await client!.auth.signUp(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
         data: {
-          'full_name': fullName.trim(),
+          'full_name': cleanName,
           'invite_code': cleanCode,
           if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
         },
@@ -324,44 +538,133 @@ class SupabaseService {
         return {'success': false, 'message': 'Failed to create auth account.'};
       }
 
-      // If Supabase requires email confirmation before issuing a JWT session,
-      // consume_invitation_code (which requires authenticated auth.uid()) will run on first signIn().
+      // If Supabase requires email OTP confirmation before issuing a JWT session,
+      // stay on AuthScreen for in-app code verification and consume invite right after.
       if (authResponse.session == null || user.emailConfirmedAt == null) {
+        _lastOtpSentByEmail[cleanEmail.toLowerCase()] = DateTime.now();
         return {
           'success': true,
           'requiresEmailVerification': true,
           'role': check['role'],
-          'email': email.trim(),
-          'message': 'Account created! Please check your email inbox to verify your account before logging in.',
+          'email': cleanEmail,
+          'inviteCode': cleanCode,
+          'fullName': cleanName,
+          'cooldownSeconds': _otpResendCooldownSeconds,
+          'message': 'Account created! Enter the verification code sent to your email.',
         };
       }
 
-      // Step B: Atomically consume invitation code using authenticated session
-      final result = await client!.rpc('consume_invitation_code', params: {
-        'p_code': cleanCode,
-        'p_user_id': user.id,
-        'p_full_name': fullName.trim(),
-        'p_email': email.trim(),
-        'p_phone': phone?.trim(),
-      });
+      try {
+        client!.auth.startAutoRefresh();
+      } catch (_) {}
 
-      if (result is Map && result['success'] == false) {
-        await client?.auth.signOut();
-        return {
-          'success': false,
-          'message': result['message']?.toString() ?? 'Could not consume invitation code.',
-        };
+      // Step B: Atomically consume invitation code using authenticated session
+      final redeemRes = await _redeemPendingInviteIfNeeded(
+        user: user,
+        fallbackInviteCode: cleanCode,
+        fallbackFullName: cleanName,
+        fallbackEmail: cleanEmail,
+        fallbackPhone: phone,
+      );
+      if (redeemRes['success'] == false) {
+        return redeemRes;
       }
 
       return {
-        'success': result is Map ? (result['success'] ?? true) : true,
+        'success': true,
         'requiresEmailVerification': false,
-        'role': result is Map ? (result['role'] ?? check['role']) : check['role'],
-        'email': email.trim(),
+        'role': redeemRes['role'] ?? check['role'],
+        'email': cleanEmail,
         'message': 'Registration complete. You can now log in.',
       };
     } catch (e) {
-      return {'success': false, 'message': cleanErrorMessage(e)};
+      return {'success': false, ...describeAuthError(e)};
+    } finally {
+      _authRequestInFlight = false;
+    }
+  }
+
+  /// Verify a numeric signup OTP code inside the app and finalize invite redemption.
+  Future<Map<String, dynamic>> verifyEmailOtp({
+    required String email,
+    required String token,
+    String? inviteCode,
+    String? fullName,
+    String? phone,
+  }) async {
+    if (_authRequestInFlight) {
+      return {
+        'success': false,
+        'message': 'Please wait for the current request to finish.',
+      };
+    }
+
+    if (!ConnectivityService.instance.isOnline &&
+        !await ConnectivityService.instance.checkNow()) {
+      return {
+        'success': false,
+        'message': 'Unable to reach the server. Please verify your internet connection.',
+      };
+    }
+
+    if (!await ensureInitialized() || client == null) {
+      return {
+        'success': false,
+        'message': 'Supabase service is offline: ${_initializationError ?? "Please check connection"}',
+      };
+    }
+
+    final cleanEmail = email.trim().toLowerCase();
+    final cleanToken = token.replaceAll(RegExp(r'[^0-9]'), '');
+    if (cleanToken.length < 6 || cleanToken.length > 8) {
+      return {
+        'success': false,
+        'isInvalidOtp': true,
+        'message': 'Please enter the numeric verification code sent to your email.',
+      };
+    }
+
+    _authRequestInFlight = true;
+    try {
+      final response = await client!.auth.verifyOTP(
+        type: OtpType.signup,
+        email: cleanEmail,
+        token: cleanToken,
+      );
+
+      final user = response.user;
+      if (user == null || response.session == null) {
+        return {
+          'success': false,
+          'isInvalidOtp': true,
+          'message': 'This verification code is invalid or has expired. Tap Resend Code to get a new one.',
+        };
+      }
+
+      try {
+        client!.auth.startAutoRefresh();
+      } catch (_) {}
+
+      final redeemRes = await _redeemPendingInviteIfNeeded(
+        user: user,
+        fallbackInviteCode: inviteCode,
+        fallbackFullName: fullName,
+        fallbackEmail: cleanEmail,
+        fallbackPhone: phone,
+      );
+      if (redeemRes['success'] == false) {
+        return redeemRes;
+      }
+
+      return {
+        'success': true,
+        'user': user,
+        'role': redeemRes['role'],
+      };
+    } catch (e) {
+      return {'success': false, ...describeAuthError(e)};
+    } finally {
+      _authRequestInFlight = false;
     }
   }
 
@@ -370,13 +673,35 @@ class SupabaseService {
     required String email,
     required String password,
   }) async {
-    if (!await ensureInitialized()) {
+    if (_authRequestInFlight) {
+      return {
+        'success': false,
+        'message': 'Please wait for the current request to finish.',
+      };
+    }
+
+    if (!ConnectivityService.instance.isOnline &&
+        !await ConnectivityService.instance.checkNow()) {
+      return {
+        'success': false,
+        'message': 'Unable to reach the server. Please verify your internet connection.',
+      };
+    }
+
+    if (!await ensureInitialized() || client == null) {
       return {'success': false, 'message': 'Supabase service is offline: ${_initializationError ?? "Please check connection"}'};
     }
 
+    final cleanEmail = email.trim();
+    _authRequestInFlight = true;
     try {
+      final existingSession = client!.auth.currentSession;
+      if (existingSession == null || existingSession.isExpired) {
+        await prepareForFreshAuth();
+      }
+
       final response = await client!.auth.signInWithPassword(
-        email: email.trim(),
+        email: cleanEmail,
         password: password,
       );
 
@@ -384,60 +709,88 @@ class SupabaseService {
       if (user != null) {
         final isConfirmed = user.emailConfirmedAt != null;
         if (!isConfirmed) {
-          await client?.auth.signOut();
+          try {
+            await client?.auth.signOut(scope: SignOutScope.local);
+          } catch (_) {}
           return {
             'success': false,
             'requiresEmailVerification': true,
-            'email': email.trim(),
-            'message': 'Please verify your email before signing in. Check your inbox for the confirmation link.',
+            'email': cleanEmail,
+            'message': 'Your email is not verified yet. Enter the verification code sent to your email or tap Resend Code.',
           };
         }
 
-        // Finish consuming pending invitation code after first verified email login
-        final existingProfile = await getUserProfile();
-        final pendingInvite = user.userMetadata?['invite_code']?.toString().trim();
-        if (existingProfile == null && pendingInvite != null && pendingInvite.isNotEmpty) {
-          final res = await client!.rpc('consume_invitation_code', params: {
-            'p_code': pendingInvite,
-            'p_user_id': user.id,
-            'p_full_name': user.userMetadata?['full_name']?.toString() ?? 'User',
-            'p_email': user.email ?? email.trim(),
-            'p_phone': user.userMetadata?['phone']?.toString(),
-          });
-          if (res is Map && res['success'] == false) {
-            await client?.auth.signOut();
-            return {
-              'success': false,
-              'message': res['message']?.toString() ?? 'Invitation code could not be redeemed.',
-            };
-          }
+        try {
+          client!.auth.startAutoRefresh();
+        } catch (_) {}
+
+        final redeemRes = await _redeemPendingInviteIfNeeded(
+          user: user,
+          fallbackEmail: cleanEmail,
+        );
+        if (redeemRes['success'] == false) {
+          return redeemRes;
         }
 
         return {'success': true, 'user': user};
       }
       return {'success': false, 'message': 'Invalid email or password.'};
     } catch (e) {
-      return {'success': false, 'message': cleanErrorMessage(e)};
+      final err = describeAuthError(e);
+      return {
+        'success': false,
+        if (err['requiresEmailVerification'] == true) 'email': cleanEmail,
+        ...err,
+      };
+    } finally {
+      _authRequestInFlight = false;
     }
   }
 
-  /// Resend verification email
+  /// Resend verification OTP code with client-side 60s cooldown guard.
   Future<Map<String, dynamic>> resendVerificationEmail(String email) async {
-    if (!await ensureInitialized()) return {'success': false, 'message': 'Service unavailable.'};
+    if (!await ensureInitialized() || client == null) {
+      return {'success': false, 'message': 'Service unavailable.'};
+    }
+
+    final cleanEmail = email.trim().toLowerCase();
+    final lastSent = _lastOtpSentByEmail[cleanEmail];
+    if (lastSent != null) {
+      final elapsed = DateTime.now().difference(lastSent).inSeconds;
+      if (elapsed < _otpResendCooldownSeconds) {
+        final remaining = _otpResendCooldownSeconds - elapsed;
+        return {
+          'success': false,
+          'isRateLimited': true,
+          'rateLimitType': 'email',
+          'retryAfterSeconds': remaining,
+          'message': 'Please wait $remaining seconds before requesting another code.',
+        };
+      }
+    }
+
     try {
-      await client?.auth.resend(
+      await client!.auth.resend(
         type: OtpType.signup,
-        email: email.trim(),
+        email: cleanEmail,
       );
-      return {'success': true, 'message': 'Verification email sent! Please check your inbox.'};
+      _lastOtpSentByEmail[cleanEmail] = DateTime.now();
+      return {
+        'success': true,
+        'cooldownSeconds': _otpResendCooldownSeconds,
+        'message': 'Verification code sent! Please check your email inbox.',
+      };
     } catch (e) {
-      return {'success': false, 'message': 'Failed to resend email: ${cleanErrorMessage(e)}'};
+      return {'success': false, ...describeAuthError(e)};
     }
   }
 
-  /// 4. Sign Out (cancels active Realtime channels before closing auth session)
+  /// 4. Sign Out (stops auto-refresh, cancels Realtime channels, falls back to local signOut)
   Future<void> signOut() async {
     if (_isInitialized) {
+      try {
+        client?.auth.stopAutoRefresh();
+      } catch (_) {}
       try {
         await client?.removeAllChannels();
       } catch (e) {
@@ -447,6 +800,9 @@ class SupabaseService {
         await client?.auth.signOut();
       } catch (e) {
         debugPrint('[SupabaseService] signOut note: $e');
+        try {
+          await client?.auth.signOut(scope: SignOutScope.local);
+        } catch (_) {}
       }
     }
   }
