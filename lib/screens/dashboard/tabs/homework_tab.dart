@@ -1744,39 +1744,6 @@ class _RecitationAudioPlayerCardState extends State<_RecitationAudioPlayerCard> 
     await _player.seek(target);
   }
 
-  Widget _buildHomeworkHeaderTopRow(
-    BuildContext context,
-    AppLocalizations loc,
-  ) {
-    return Row(
-      children: [
-        if (widget.showBackButton) ...[
-          EmeraldHeaderIconButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: loc.close,
-            onTap: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Text(
-            loc.navHomework,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              letterSpacing: -0.4,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (!widget.showBackButton && widget.headerActions != null)
-          widget.headerActions!,
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final p = widget.palette;
@@ -1929,39 +1896,6 @@ class _ReviewSubmissionDialogState extends State<_ReviewSubmissionDialog> {
   void dispose() {
     _feedbackCtrl.dispose();
     super.dispose();
-  }
-
-  Widget _buildHomeworkHeaderTopRow(
-    BuildContext context,
-    AppLocalizations loc,
-  ) {
-    return Row(
-      children: [
-        if (widget.showBackButton) ...[
-          EmeraldHeaderIconButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: loc.close,
-            onTap: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Text(
-            loc.navHomework,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              letterSpacing: -0.4,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (!widget.showBackButton && widget.headerActions != null)
-          widget.headerActions!,
-      ],
-    );
   }
 
   @override
@@ -2223,39 +2157,6 @@ class _CreateAssignmentDialogState extends State<_CreateAssignmentDialog> {
     _tajweedCtrl.dispose();
     _instructionsCtrl.dispose();
     super.dispose();
-  }
-
-  Widget _buildHomeworkHeaderTopRow(
-    BuildContext context,
-    AppLocalizations loc,
-  ) {
-    return Row(
-      children: [
-        if (widget.showBackButton) ...[
-          EmeraldHeaderIconButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: loc.close,
-            onTap: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Text(
-            loc.navHomework,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              letterSpacing: -0.4,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (!widget.showBackButton && widget.headerActions != null)
-          widget.headerActions!,
-      ],
-    );
   }
 
   @override
@@ -2856,39 +2757,6 @@ class _MarkPracticedDialogState extends State<_MarkPracticedDialog> {
                     ),
                   ],
                 ),
-    );
-  }
-
-  Widget _buildHomeworkHeaderTopRow(
-    BuildContext context,
-    AppLocalizations loc,
-  ) {
-    return Row(
-      children: [
-        if (widget.showBackButton) ...[
-          EmeraldHeaderIconButton(
-            icon: Icons.arrow_back_rounded,
-            tooltip: loc.close,
-            onTap: () => Navigator.pop(context),
-          ),
-          const SizedBox(width: 10),
-        ],
-        Expanded(
-          child: Text(
-            loc.navHomework,
-            style: const TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              color: Colors.white,
-              letterSpacing: -0.4,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (!widget.showBackButton && widget.headerActions != null)
-          widget.headerActions!,
-      ],
     );
   }
 
