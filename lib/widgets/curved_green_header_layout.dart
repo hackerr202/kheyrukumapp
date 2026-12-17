@@ -200,38 +200,27 @@ class CurvedGreenHeaderLayout extends StatelessWidget {
           ],
         ),
       ),
-      DecoratedSliver(
-        decoration: BoxDecoration(color: p.canvas),
-        sliver: SliverMainAxisGroup(
-          slivers: [
-            if (bodySlivers != null)
-              ...bodySlivers!
-            else
-              SliverPadding(
-                padding: bodyPadding ??
-                    EdgeInsets.fromLTRB(
-                      20,
-                      4,
-                      20,
-                      bottomNavClearance(context, hasBottomNav: hasBottomNav),
-                    ),
-                sliver: SliverList.list(children: bodyChildren!),
+      if (bodySlivers != null)
+        ...bodySlivers!
+      else
+        SliverPadding(
+          padding: bodyPadding ??
+              EdgeInsets.fromLTRB(
+                20,
+                4,
+                20,
+                bottomNavClearance(context, hasBottomNav: hasBottomNav),
               ),
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: ColoredBox(color: p.canvas),
-            ),
-          ],
+          sliver: SliverList.list(children: bodyChildren!),
         ),
-      ),
     ];
 
     Widget scrollView = CustomScrollView(
       physics: onRefresh != null
           ? const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
+              parent: ClampingScrollPhysics(),
             )
-          : const BouncingScrollPhysics(),
+          : const ClampingScrollPhysics(),
       slivers: slivers,
     );
 
@@ -247,21 +236,12 @@ class CurvedGreenHeaderLayout extends StatelessWidget {
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: lightStatusBarStyle(context),
-      child: ColoredBox(
+      child: Material(
         color: p.canvas,
         child: Stack(
+          fit: StackFit.expand,
           children: [
-            // Top emerald backdrop prevents any light/cream flash on pull-down overscroll
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: topInset + 200,
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: gradient),
-              ),
-            ),
-            Positioned.fill(child: scrollView),
+            scrollView,
             if (floatingActionButton != null)
               PositionedDirectional(
                 end: 20,

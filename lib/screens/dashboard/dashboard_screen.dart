@@ -420,15 +420,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
 
               // Real-time Incoming Announcement Banner
-              ValueListenableBuilder<Announcement?>(
-                valueListenable: _activeAlertNotifier,
-                builder: (context, activeAlert, _) {
-                  if (activeAlert == null) return const SizedBox.shrink();
-                  return Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    child: AnnouncementBanner(
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: ValueListenableBuilder<Announcement?>(
+                  valueListenable: _activeAlertNotifier,
+                  builder: (context, activeAlert, _) {
+                    if (activeAlert == null) return const SizedBox.shrink();
+                    return AnnouncementBanner(
                       announcement: activeAlert,
                       onTap: () {
                         _activeAlertNotifier.value = null;
@@ -437,9 +437,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       onDismiss: () {
                         _activeAlertNotifier.value = null;
                       },
-                    ),
-                  );
-                },
+                    );
+                  },
+                ),
               ),
 
               // Bottom Fade Scrim + Floating Frosted-Glass Pill Dock

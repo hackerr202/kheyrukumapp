@@ -512,24 +512,11 @@ class _AuthScreenState extends State<AuthScreen> {
       child: Scaffold(
         backgroundColor: p.canvas,
         resizeToAvoidBottomInset: true,
-        body: Stack(
-          children: [
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: topInset + 180,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: CurvedGreenHeaderLayout.headerGradient(p),
-                ),
-              ),
-            ),
-            SingleChildScrollView(
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              physics: const BouncingScrollPhysics(),
-              child: Column(
-                children: [
+        body: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          physics: const ClampingScrollPhysics(),
+          child: Column(
+            children: [
                   // Full-bleed curved Deep Pine Sanctuary Header
                   Stack(
                     children: [
@@ -815,10 +802,8 @@ class _AuthScreenState extends State<AuthScreen> {
           ],
         ),
       ),
-    ],
-  ),
-),
-);
+    ),
+  );
   }
 
   Widget _buildLoginForm(AppPalette p) {

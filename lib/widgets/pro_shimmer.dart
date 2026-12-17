@@ -105,56 +105,59 @@ class ProDashboardSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
     return ProShimmer(
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: p.border),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: p.surface,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: p.border),
+              ),
+              child: const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ProShimmerBox(width: 120, height: 12, borderRadius: 6),
+                  SizedBox(height: 10),
+                  ProShimmerBox(width: 210, height: 22, borderRadius: 8),
+                  SizedBox(height: 18),
+                  ProShimmerBox(height: 10, borderRadius: 6),
+                  SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      ProShimmerBox(height: 36, isCircle: true),
+                      ProShimmerBox(height: 36, isCircle: true),
+                      ProShimmerBox(height: 36, isCircle: true),
+                      ProShimmerBox(height: 36, isCircle: true),
+                      ProShimmerBox(height: 36, isCircle: true),
+                      ProShimmerBox(height: 36, isCircle: true),
+                      ProShimmerBox(height: 36, isCircle: true),
+                    ],
+                  ),
+                ],
+              ),
             ),
-            child: const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 18),
+            const Row(
               children: [
-                ProShimmerBox(width: 120, height: 12, borderRadius: 6),
-                SizedBox(height: 10),
-                ProShimmerBox(width: 210, height: 22, borderRadius: 8),
-                SizedBox(height: 18),
-                ProShimmerBox(height: 10, borderRadius: 6),
-                SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    ProShimmerBox(height: 36, isCircle: true),
-                    ProShimmerBox(height: 36, isCircle: true),
-                    ProShimmerBox(height: 36, isCircle: true),
-                    ProShimmerBox(height: 36, isCircle: true),
-                    ProShimmerBox(height: 36, isCircle: true),
-                    ProShimmerBox(height: 36, isCircle: true),
-                    ProShimmerBox(height: 36, isCircle: true),
-                  ],
-                ),
+                Expanded(child: ProShimmerBox(height: 92, borderRadius: 20)),
+                SizedBox(width: 12),
+                Expanded(child: ProShimmerBox(height: 92, borderRadius: 20)),
               ],
             ),
-          ),
-          const SizedBox(height: 18),
-          const Row(
-            children: [
-              Expanded(child: ProShimmerBox(height: 92, borderRadius: 20)),
-              SizedBox(width: 12),
-              Expanded(child: ProShimmerBox(height: 92, borderRadius: 20)),
-            ],
-          ),
-          const SizedBox(height: 22),
-          const ProShimmerBox(width: 160, height: 16, borderRadius: 8),
-          const SizedBox(height: 12),
-          const ProShimmerBox(height: 82, borderRadius: 20),
-          const SizedBox(height: 12),
-          const ProShimmerBox(height: 82, borderRadius: 20),
-        ],
+            const SizedBox(height: 22),
+            const ProShimmerBox(width: 160, height: 16, borderRadius: 8),
+            const SizedBox(height: 12),
+            const ProShimmerBox(height: 82, borderRadius: 20),
+            const SizedBox(height: 12),
+            const ProShimmerBox(height: 82, borderRadius: 20),
+          ],
+        ),
       ),
     );
   }
@@ -215,49 +218,52 @@ class ProCardListSkeleton extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
     return ProShimmer(
-      child: ListView(
-        physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
-        children: [
-          const ProShimmerBox(height: 124, borderRadius: 24),
-          const SizedBox(height: 18),
-          ...List.generate(itemCount, (i) {
-            return Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: p.border),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      ProShimmerBox(height: 40, isCircle: true),
-                      SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            ProShimmerBox(
-                                width: 155, height: 14, borderRadius: 6),
-                            SizedBox(height: 7),
-                            ProShimmerBox(
-                                width: 110, height: 11, borderRadius: 6),
-                          ],
+      child: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ProShimmerBox(height: 124, borderRadius: 24),
+            const SizedBox(height: 18),
+            ...List.generate(itemCount, (i) {
+              return Container(
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: p.surface,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: p.border),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        ProShimmerBox(height: 40, isCircle: true),
+                        SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ProShimmerBox(
+                                  width: 155, height: 14, borderRadius: 6),
+                              SizedBox(height: 7),
+                              ProShimmerBox(
+                                  width: 110, height: 11, borderRadius: 6),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 14),
-                  ProShimmerBox(height: 34, borderRadius: 12),
-                ],
-              ),
-            );
-          }),
-        ],
+                      ],
+                    ),
+                    SizedBox(height: 14),
+                    ProShimmerBox(height: 34, borderRadius: 12),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ),
       ),
     );
   }
