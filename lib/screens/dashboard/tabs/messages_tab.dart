@@ -9,6 +9,7 @@ import '../../../core/services/messaging_service.dart';
 import '../../../core/services/student_service.dart';
 import '../../../core/services/supabase_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../widgets/curved_green_header_layout.dart';
 import '../../../widgets/pro_shimmer.dart';
 import '../../../widgets/pro_ui_kit.dart';
 import '../../messages/chat_screen.dart';
@@ -19,8 +20,13 @@ import '../../messages/chat_screen.dart';
 /// - Role-scoped New Chat contact picker triggered from the top bar `+ New` pill
 class MessagesTab extends StatefulWidget {
   final ValueNotifier<int>? newChatTrigger;
+  final Widget? headerActions;
 
-  const MessagesTab({super.key, this.newChatTrigger});
+  const MessagesTab({
+    super.key,
+    this.newChatTrigger,
+    this.headerActions,
+  });
 
   @override
   State<MessagesTab> createState() => _MessagesTabState();
@@ -166,220 +172,258 @@ class _MessagesTabState extends State<MessagesTab> {
                         c.lastMessage.toLowerCase().contains(query);
                   }).toList();
 
-            return Scaffold(
-              backgroundColor: Colors.transparent,
-              body: RefreshIndicator(
-                color: p.primary,
-                onRefresh: _handleRefresh,
-                child: CustomScrollView(
-                  physics: const AlwaysScrollableScrollPhysics(
-                    parent: BouncingScrollPhysics(),
-                  ),
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
-                      sliver: SliverToBoxAdapter(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              isTeacher
-                                  ? loc.messagesSubtitleTeacher
-                                  : (isParent
-                                      ? loc.messagesSubtitleParent
-                                      : loc.messagesSubtitleAdmin),
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: p.inkSecondary,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
+            final baseClearance =
+                CurvedGreenHeaderLayout.bottomNavClearance(context);
+            final listBottomPad =
+                baseClearance + (!isParent ? 68.0 : 0.0);
 
-                            // Sculpted Search Field
-                            ProSearchField(
-                              controller: _searchCtrl,
-                              hintText: isParent
-                                  ? loc.translate('searchParentChatsHint')
-                                  : loc.searchChatsHint,
-                              query: _searchQuery,
-                              onChanged: (val) =>
-                                  setState(() => _searchQuery = val.trim()),
-                            ),
-                            const SizedBox(height: 14),
-
-                            // Role-specific Quick Actions
-                            if (isParent) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _buildQuickActionButton(
-                                      p: p,
-                                      icon: Icons.menu_book_rounded,
-                                      label: loc.ustazDirect,
-                                      color: p.primary,
-                                      onTap: () => _startParentDirectChat(
-                                          context,
-                                          role: 'teacher'),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: _buildQuickActionButton(
-                                      p: p,
-                                      icon: Icons.admin_panel_settings_outlined,
-                                      label: loc.directorDirect,
-                                      color: p.gold,
-                                      onTap: () => _startParentDirectChat(
-                                          context,
-                                          role: 'admin'),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ] else if (isTeacher) ...[
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: _buildQuickActionButton(
-                                      p: p,
-                                      icon: Icons.chat_bubble_outline_rounded,
-                                      label: loc.classParents,
-                                      color: p.primary,
-                                      onTap: () =>
-                                          _showTeacherMessageParentSheet(
-                                              context),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: _buildQuickActionButton(
-                                      p: p,
-                                      icon: Icons.people_outline_rounded,
-                                      label: loc.allContacts,
-                                      color: p.gold,
-                                      onTap: () => _openNewChatSheet(context),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-
-                            // Non-blocking sync warning banner if cached rows exist
-                            if (errorMsg != null && filteredConvos.isNotEmpty) ...[
-                              const SizedBox(height: 12),
-                              _buildSyncErrorBanner(p, loc, errorMsg),
-                            ],
-                          ],
+            return CurvedGreenHeaderLayout(
+              mode: CurvedHeaderMode.compact,
+              onRefresh: _handleRefresh,
+              floatingActionButton: !isParent
+                  ? FloatingActionButton.extended(
+                      heroTag: 'messages_new_chat_fab',
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        _onExternalNewChatTrigger();
+                      },
+                      backgroundColor: p.primary,
+                      foregroundColor: p.onPrimary,
+                      elevation: 4,
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: Text(
+                        loc.translate('newShortButton'),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
                         ),
+                      ),
+                    )
+                  : null,
+              headerContent: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          loc.navMessages,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: -0.4,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (widget.headerActions != null) widget.headerActions!,
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    isTeacher
+                        ? loc.messagesSubtitleTeacher
+                        : (isParent
+                            ? loc.messagesSubtitleParent
+                            : loc.messagesSubtitleAdmin),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: Colors.white.withValues(alpha: 0.80),
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 12),
+                  ProSearchField(
+                    controller: _searchCtrl,
+                    hintText: isParent
+                        ? loc.translate('searchParentChatsHint')
+                        : loc.searchChatsHint,
+                    query: _searchQuery,
+                    onDarkHeader: true,
+                    onChanged: (val) =>
+                        setState(() => _searchQuery = val.trim()),
+                  ),
+                ],
+              ),
+              bodySlivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (isParent) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildQuickActionButton(
+                                  p: p,
+                                  icon: Icons.menu_book_rounded,
+                                  label: loc.ustazDirect,
+                                  color: p.primary,
+                                  onTap: () => _startParentDirectChat(
+                                    context,
+                                    role: 'teacher',
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _buildQuickActionButton(
+                                  p: p,
+                                  icon: Icons.admin_panel_settings_outlined,
+                                  label: loc.directorDirect,
+                                  color: p.gold,
+                                  onTap: () => _startParentDirectChat(
+                                    context,
+                                    role: 'admin',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ] else if (isTeacher) ...[
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _buildQuickActionButton(
+                                  p: p,
+                                  icon: Icons.chat_bubble_outline_rounded,
+                                  label: loc.classParents,
+                                  color: p.primary,
+                                  onTap: () =>
+                                      _showTeacherMessageParentSheet(context),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _buildQuickActionButton(
+                                  p: p,
+                                  icon: Icons.people_outline_rounded,
+                                  label: loc.allContacts,
+                                  color: p.gold,
+                                  onTap: () => _openNewChatSheet(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                        if (errorMsg != null && filteredConvos.isNotEmpty) ...[
+                          if (isParent || isTeacher) const SizedBox(height: 12),
+                          _buildSyncErrorBanner(p, loc, errorMsg),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                if (isLoading && allConvos.isEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, listBottomPad),
+                    sliver: const SliverToBoxAdapter(
+                      child: ProChatListSkeleton(),
+                    ),
+                  )
+                else if (errorMsg != null && allConvos.isEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, listBottomPad),
+                    sliver: SliverToBoxAdapter(
+                      child: ProEmptyState(
+                        icon: Icons.cloud_off_rounded,
+                        title: loc.couldNotLoadMessages,
+                        message: errorMsg,
+                        actionLabel: loc.retry,
+                        onAction: _handleRefresh,
                       ),
                     ),
-                    if (isLoading && allConvos.isEmpty)
-                      const SliverPadding(
-                        padding: EdgeInsets.fromLTRB(20, 0, 20, 140),
-                        sliver: SliverToBoxAdapter(
-                          child: ProChatListSkeleton(),
-                        ),
-                      )
-                    else if (errorMsg != null && allConvos.isEmpty)
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 140),
-                        sliver: SliverToBoxAdapter(
-                          child: ProEmptyState(
-                            icon: Icons.cloud_off_rounded,
-                            title: loc.couldNotLoadMessages,
-                            message: errorMsg,
-                            actionLabel: loc.retry,
-                            onAction: _handleRefresh,
-                          ),
-                        ),
-                      )
-                    else if (filteredConvos.isEmpty)
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 140),
-                        sliver: SliverToBoxAdapter(
-                          child: ProEmptyState(
-                            icon: Icons.chat_bubble_outline_rounded,
-                            title: _searchQuery.isNotEmpty
-                                ? loc.noChatsMatching
-                                : loc.noConversationsYet,
-                            message: _searchQuery.isNotEmpty
-                                ? loc.searchChatsHint
-                                : (isParent
-                                    ? loc.translate('parentMessagesEmptyDesc')
-                                    : (isTeacher
-                                        ? loc.messagesSubtitleTeacher
-                                        : loc.messagesSubtitleAdmin)),
-                            actionLabel: _searchQuery.isNotEmpty
-                                ? loc.clearSearch
-                                : (isParent
-                                    ? null
-                                    : loc.translate('startNewChatAction')),
-                            onAction: _searchQuery.isNotEmpty
-                                ? () {
-                                    _searchCtrl.clear();
-                                    setState(() => _searchQuery = '');
-                                  }
-                                : (isParent
-                                    ? null
-                                    : () {
-                                        if (isAdmin) {
-                                          _showAdminActionSheet(context);
-                                        } else {
-                                          _openNewChatSheet(context);
-                                        }
-                                      }),
-                          ),
-                        ),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 140),
-                        sliver: SliverList.builder(
-                          itemCount: filteredConvos.length,
-                          itemBuilder: (context, index) {
-                            final convo = filteredConvos[index];
-                            final isFirst = index == 0;
-                            final isLast = index == filteredConvos.length - 1;
-                            return Container(
-                              decoration: BoxDecoration(
-                                color: p.surface,
-                                borderRadius: BorderRadius.vertical(
-                                  top: isFirst
-                                      ? const Radius.circular(20)
-                                      : Radius.zero,
-                                  bottom: isLast
-                                      ? const Radius.circular(20)
-                                      : Radius.zero,
-                                ),
-                                border: Border(
-                                  top: isFirst
-                                      ? BorderSide(color: p.border, width: 1)
-                                      : BorderSide.none,
-                                  left: BorderSide(color: p.border, width: 1),
-                                  right: BorderSide(color: p.border, width: 1),
-                                  bottom: BorderSide(
-                                    color: isLast
-                                        ? p.border
-                                        : p.border.withOpacity(0.55),
-                                    width: 1,
-                                  ),
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: _buildChatTile(
-                                context,
-                                convo,
-                                currentUserId,
-                                p,
-                                isAdmin: isAdmin,
-                              ),
-                            );
-                          },
-                        ),
+                  )
+                else if (filteredConvos.isEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(20, 4, 20, listBottomPad),
+                    sliver: SliverToBoxAdapter(
+                      child: ProEmptyState(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        title: _searchQuery.isNotEmpty
+                            ? loc.noChatsMatching
+                            : loc.noConversationsYet,
+                        message: _searchQuery.isNotEmpty
+                            ? loc.searchChatsHint
+                            : (isParent
+                                ? loc.translate('parentMessagesEmptyDesc')
+                                : (isTeacher
+                                    ? loc.messagesSubtitleTeacher
+                                    : loc.messagesSubtitleAdmin)),
+                        actionLabel: _searchQuery.isNotEmpty
+                            ? loc.clearSearch
+                            : (isParent
+                                ? null
+                                : loc.translate('startNewChatAction')),
+                        onAction: _searchQuery.isNotEmpty
+                            ? () {
+                                _searchCtrl.clear();
+                                setState(() => _searchQuery = '');
+                              }
+                            : (isParent
+                                ? null
+                                : () {
+                                    if (isAdmin) {
+                                      _showAdminActionSheet(context);
+                                    } else {
+                                      _openNewChatSheet(context);
+                                    }
+                                  }),
                       ),
-                  ],
-                ),
-              ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, listBottomPad),
+                    sliver: SliverList.builder(
+                      itemCount: filteredConvos.length,
+                      itemBuilder: (context, index) {
+                        final convo = filteredConvos[index];
+                        final isFirst = index == 0;
+                        final isLast = index == filteredConvos.length - 1;
+                        return Container(
+                          decoration: BoxDecoration(
+                            color: p.surface,
+                            borderRadius: BorderRadius.vertical(
+                              top: isFirst
+                                  ? const Radius.circular(20)
+                                  : Radius.zero,
+                              bottom: isLast
+                                  ? const Radius.circular(20)
+                                  : Radius.zero,
+                            ),
+                            border: Border(
+                              top: isFirst
+                                  ? BorderSide(color: p.border, width: 1)
+                                  : BorderSide.none,
+                              left: BorderSide(color: p.border, width: 1),
+                              right: BorderSide(color: p.border, width: 1),
+                              bottom: BorderSide(
+                                color: isLast
+                                    ? p.border
+                                    : p.border.withValues(alpha: 0.55),
+                                width: 1,
+                              ),
+                            ),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: _buildChatTile(
+                            context,
+                            convo,
+                            currentUserId,
+                            p,
+                            isAdmin: isAdmin,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             );
           },
         );
@@ -475,6 +519,7 @@ class _MessagesTabState extends State<MessagesTab> {
     final badgeInfo = _resolveBadgeInfo(convo, p, loc);
     final displayTitle =
         MessagingService.instance.displayTitleFor(convo, currentUserId);
+    final isolatedTitle = BidiTextHelper.isolateCompositeTitle(displayTitle);
 
     Widget lastMsgWidget;
     final preview = convo.lastMessage.trim();
@@ -513,9 +558,21 @@ class _MessagesTabState extends State<MessagesTab> {
           : loc.translate('documentPreviewLabel');
       lastMsgWidget = _buildPreviewWithIcon(
           Icons.attach_file_rounded, p.gold, docLabel, hasUnread, p);
+    } else if (preview.isEmpty) {
+      lastMsgWidget = Text(
+        loc.translate('noMessagesYetPreview'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 12.5,
+          color: p.inkMuted,
+          fontStyle: FontStyle.italic,
+          fontWeight: FontWeight.w400,
+        ),
+      );
     } else {
       lastMsgWidget = Text(
-        preview.isNotEmpty ? preview : loc.tapToOpenConvo,
+        BidiTextHelper.isolate(preview),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
@@ -545,43 +602,24 @@ class _MessagesTabState extends State<MessagesTab> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  // Row 1: BiDi-isolated Contact Name + Timestamp
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                displayTitle,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 14,
-                                  color: p.ink,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: badgeInfo.$2.withOpacity(0.12),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                badgeInfo.$1,
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: badgeInfo.$2,
-                                ),
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          isolatedTitle,
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14.5,
+                            color: p.ink,
+                            height: 1.25,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: 8),
                       Text(
                         loc.formatChatTimestamp(convo.lastMessageTime.toLocal()),
                         style: TextStyle(
@@ -593,9 +631,28 @@ class _MessagesTabState extends State<MessagesTab> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 5),
+                  // Row 2: Role Badge + Actual Last Message Snippet + Unread Count
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: badgeInfo.$2.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badgeInfo.$1,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: badgeInfo.$2,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 7),
                       Expanded(child: lastMsgWidget),
                       if (convo.isPinned) ...[
                         const SizedBox(width: 4),

@@ -9,12 +9,15 @@ import '../../core/services/supabase_service.dart';
 import '../../core/services/teacher_attendance_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/hijri_date_helper.dart';
+import '../../widgets/curved_green_header_layout.dart';
 import '../../widgets/pro_ui_kit.dart';
 
 /// Teacher's dedicated 5th tab for daily Morning / Afternoon shift check-ins
 /// and viewing approval status & attendance history.
 class TeacherAttendanceTab extends StatefulWidget {
-  const TeacherAttendanceTab({super.key});
+  final Widget? headerActions;
+
+  const TeacherAttendanceTab({super.key, this.headerActions});
 
   @override
   State<TeacherAttendanceTab> createState() => _TeacherAttendanceTabState();
@@ -146,299 +149,259 @@ class _TeacherAttendanceTabState extends State<TeacherAttendanceTab> {
               if (r.isLate) lateMonth++;
             }
 
-            return RefreshIndicator(
-              color: p.primary,
+            final bottomPad = CurvedGreenHeaderLayout.bottomNavClearance(context);
+
+            return CurvedGreenHeaderLayout(
+              mode: CurvedHeaderMode.standard,
               onRefresh: _handleRefresh,
-              child: CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                slivers: [
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    sliver: SliverToBoxAdapter(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          ProHeroCard(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            loc
-                                                .translate(
-                                                    'teacherAttendanceHeader')
-                                                .toUpperCase(),
-                                            style: const TextStyle(
-                                              fontSize: 10.5,
-                                              fontWeight: FontWeight.w700,
-                                              letterSpacing: 1.0,
-                                              color: AppColors.goldWarm,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            loc.formatTodayDateBanner(),
-                                            style: const TextStyle(
-                                              fontSize: 18,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            HijriDateHelper.format(now, loc),
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              color: Colors.white
-                                                  .withOpacity(0.78),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    if (myClasses.length > 1)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 10, vertical: 5),
-                                        decoration: BoxDecoration(
-                                          color: Colors.white.withOpacity(0.14),
-                                          borderRadius:
-                                              BorderRadius.circular(18),
-                                        ),
-                                        child: Text(
-                                          loc.tr('teacherClassesCountTag', {
-                                            'count': '${myClasses.length}',
-                                          }),
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.goldWarm,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 16),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 8, vertical: 11),
-                                  decoration: BoxDecoration(
-                                    color: Colors.black.withOpacity(0.16),
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      _buildStat(
-                                        loc.approved,
-                                        '$approvedMonth',
-                                        const Color(0xFF4ADE80),
-                                      ),
-                                      _buildDivider(),
-                                      _buildStat(
-                                        loc.translate('pendingApprovalShort'),
-                                        '$pendingMonth',
-                                        AppColors.goldWarm,
-                                      ),
-                                      _buildDivider(),
-                                      _buildStat(
-                                        loc.lateStatus,
-                                        '$lateMonth',
-                                        Colors.white,
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ],
-                            ),
+              headerContent: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          loc.navAttendance,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: -0.4,
                           ),
-                          const SizedBox(height: 16),
-                          ProSectionHeader(
-                            title: loc.translate('todayShiftsTitle'),
-                            trailing: (afternoonClass == null &&
-                                    afternoonToday == null &&
-                                    !_showExtraAfternoonShift)
-                                ? TextButton.icon(
-                                    onPressed: () => setState(
-                                        () => _showExtraAfternoonShift = true),
-                                    icon: const Icon(Icons.add_rounded, size: 16),
-                                    label: Text(
-                                      loc.translate('addAfternoonShiftAction'),
-                                      style: const TextStyle(fontSize: 12),
-                                    ),
-                                  )
-                                : null,
-                          ),
-                          const SizedBox(height: 10),
-                          if (morningClass != null || !hasBothShifts || morningToday != null)
-                            _buildShiftCard(
-                              p: p,
-                              loc: loc,
-                              shift: 'morning',
-                              assignedClass: morningClass,
-                              todayRecord: morningToday,
-                            ),
-                          if (hasBothShifts) ...[
-                            const SizedBox(height: 12),
-                            _buildShiftCard(
-                              p: p,
-                              loc: loc,
-                              shift: 'afternoon',
-                              assignedClass: afternoonClass,
-                              todayRecord: afternoonToday,
-                            ),
-                          ],
-                          const SizedBox(height: 22),
-                          ProSectionHeader(
-                            title: loc.translate('attendanceHistoryTitle'),
-                            subtitle: myRecords.isNotEmpty
-                                ? loc.tr('recordsCountMeta', {
-                                    'count': '${myRecords.length}',
-                                  })
-                                : null,
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (myRecords.isEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
-                      sliver: SliverToBoxAdapter(
-                        child: ProEmptyState(
-                          icon: Icons.fact_check_outlined,
-                          title: loc.translate('noTeacherAttendanceYetTitle'),
-                          message: loc.translate('noTeacherAttendanceYetDesc'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 124),
-                      sliver: SliverList.builder(
-                        itemCount: myRecords.length,
-                        itemBuilder: (context, idx) {
-                          final rec = myRecords[idx];
-                          final sColor = _statusColor(rec.status, p);
-                          return RepaintBoundary(
-                            key: ValueKey('ta_${rec.id}'),
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: ProCard(
-                                padding: const EdgeInsets.all(14),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 40,
-                                      height: 40,
-                                      decoration: BoxDecoration(
-                                        color: sColor.withOpacity(0.12),
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      child: Icon(
-                                        rec.isAfternoon
-                                            ? Icons.wb_twilight_rounded
-                                            : Icons.wb_sunny_outlined,
-                                        size: 20,
-                                        color: sColor,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            '${rec.sessionDateKey} • ${rec.isAfternoon ? loc.translate('afternoonShiftLabel') : loc.translate('morningShiftLabel')}',
-                                            style: TextStyle(
-                                              fontSize: 13.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: p.ink,
-                                            ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            '${loc.tr('checkedInAtTime', {'time': _formatTime(rec.checkedInAt)})}${rec.halaqahName != null && rec.halaqahName!.isNotEmpty ? ' • ${rec.halaqahName}' : ''}',
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: p.inkSecondary,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    ProStatusPill(
-                                      label: loc
-                                          .localizedTeacherAttendanceStatus(
-                                              rec.status),
-                                      color: sColor,
-                                      showDot: true,
-                                    ),
-                                  ],
-                                ),
+                      if (widget.headerActions != null) widget.headerActions!,
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              loc
+                                  .translate('teacherAttendanceHeader')
+                                  .toUpperCase(),
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.0,
+                                color: AppColors.goldWarm,
                               ),
                             ),
-                          );
-                        },
+                            const SizedBox(height: 3),
+                            Text(
+                              loc.formatTodayDateBanner(),
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              HijriDateHelper.format(now, loc),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Colors.white.withValues(alpha: 0.78),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                      if (myClasses.length > 1)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: Text(
+                            loc.tr('teacherClassesCountTag', {
+                              'count': '${myClasses.length}',
+                            }),
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.goldWarm,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  EmeraldHeaderStatBar(
+                    items: [
+                      EmeraldHeaderStat(
+                        label: loc.approved,
+                        value: '$approvedMonth',
+                        valueColor: const Color(0xFF4ADE80),
+                      ),
+                      EmeraldHeaderStat(
+                        label: loc.translate('pendingApprovalShort'),
+                        value: '$pendingMonth',
+                        valueColor: AppColors.goldWarm,
+                      ),
+                      EmeraldHeaderStat(
+                        label: loc.lateStatus,
+                        value: '$lateMonth',
+                        valueColor: Colors.white,
+                      ),
+                    ],
+                  ),
                 ],
               ),
+              bodySlivers: [
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ProSectionHeader(
+                          title: loc.translate('todayShiftsTitle'),
+                          trailing: (afternoonClass == null &&
+                                  afternoonToday == null &&
+                                  !_showExtraAfternoonShift)
+                              ? TextButton.icon(
+                                  onPressed: () => setState(
+                                      () => _showExtraAfternoonShift = true),
+                                  icon: const Icon(Icons.add_rounded, size: 16),
+                                  label: Text(
+                                    loc.translate('addAfternoonShiftAction'),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 10),
+                        if (morningClass != null ||
+                            !hasBothShifts ||
+                            morningToday != null)
+                          _buildShiftCard(
+                            p: p,
+                            loc: loc,
+                            shift: 'morning',
+                            assignedClass: morningClass,
+                            todayRecord: morningToday,
+                          ),
+                        if (hasBothShifts) ...[
+                          const SizedBox(height: 12),
+                          _buildShiftCard(
+                            p: p,
+                            loc: loc,
+                            shift: 'afternoon',
+                            assignedClass: afternoonClass,
+                            todayRecord: afternoonToday,
+                          ),
+                        ],
+                        const SizedBox(height: 22),
+                        ProSectionHeader(
+                          title: loc.translate('attendanceHistoryTitle'),
+                          subtitle: myRecords.isNotEmpty
+                              ? loc.tr('recordsCountMeta', {
+                                  'count': '${myRecords.length}',
+                                })
+                              : null,
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                    ),
+                  ),
+                ),
+                if (myRecords.isEmpty)
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad),
+                    sliver: SliverToBoxAdapter(
+                      child: ProEmptyState(
+                        icon: Icons.fact_check_outlined,
+                        title: loc.translate('noTeacherAttendanceYetTitle'),
+                        message: loc.translate('noTeacherAttendanceYetDesc'),
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(20, 0, 20, bottomPad),
+                    sliver: SliverList.builder(
+                      itemCount: myRecords.length,
+                      itemBuilder: (context, idx) {
+                        final rec = myRecords[idx];
+                        final sColor = _statusColor(rec.status, p);
+                        return RepaintBoundary(
+                          key: ValueKey('ta_${rec.id}'),
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: ProCard(
+                              padding: const EdgeInsets.all(14),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 40,
+                                    height: 40,
+                                    decoration: BoxDecoration(
+                                      color: sColor.withValues(alpha: 0.12),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Icon(
+                                      rec.isAfternoon
+                                          ? Icons.wb_twilight_rounded
+                                          : Icons.wb_sunny_outlined,
+                                      size: 20,
+                                      color: sColor,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${rec.sessionDateKey} • ${rec.isAfternoon ? loc.translate('afternoonShiftLabel') : loc.translate('morningShiftLabel')}',
+                                          style: TextStyle(
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.ink,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          '${loc.tr('checkedInAtTime', {'time': _formatTime(rec.checkedInAt)})}${rec.halaqahName != null && rec.halaqahName!.isNotEmpty ? ' • ${rec.halaqahName}' : ''}',
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: p.inkSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  ProStatusPill(
+                                    label: loc.localizedTeacherAttendanceStatus(
+                                        rec.status),
+                                    color: sColor,
+                                    showDot: true,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+              ],
             );
           },
         );
       },
-    );
-  }
-
-  Widget _buildStat(String label, String val, Color valueColor) {
-    return Expanded(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            val,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: valueColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Colors.white.withOpacity(0.76),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildDivider() {
-    return Container(
-      width: 1,
-      height: 28,
-      color: Colors.white.withOpacity(0.18),
     );
   }
 

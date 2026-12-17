@@ -5,6 +5,7 @@ import '../../../core/services/auth_session_service.dart';
 import '../../../core/services/halaqah_service.dart';
 import '../../../core/services/student_service.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../widgets/curved_green_header_layout.dart';
 import '../../../widgets/pro_ui_kit.dart';
 import '../../admin/halaqah_management_sheet.dart';
 import '../../admin/invite_codes_bottom_sheet.dart';
@@ -20,7 +21,9 @@ import 'homework_tab.dart';
 /// - Profile summary hero card
 /// - Grouped service menus separated cleanly by role (Admin, Teacher, Parent)
 class MoreTab extends StatelessWidget {
-  const MoreTab({super.key});
+  final Widget? headerActions;
+
+  const MoreTab({super.key, this.headerActions});
 
   void _showTeacherHalaqahDialog(BuildContext context) {
     final p = AppColors.of(context);
@@ -222,79 +225,119 @@ class MoreTab extends StatelessWidget {
                 ? loc.roleAdmin
                 : (isTeacher ? loc.roleTeacher : loc.roleParent));
 
-        return ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
-          children: [
-            // Profile Summary Hero Card
-            ProHeroCard(
-              padding: const EdgeInsets.all(18),
-              child: Row(
+        return CurvedGreenHeaderLayout(
+          mode: CurvedHeaderMode.profile,
+          headerContent: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  ProAvatar(
-                    name: userName,
-                    imageUrl: avatarUrl,
-                    radius: 26,
-                    color: AppColors.goldWarm,
-                    showGoldRing: true,
-                  ),
-                  const SizedBox(width: 14),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          userName,
-                          style: const TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: Colors.white,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        if (userEmail.isNotEmpty) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            userEmail,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white.withOpacity(0.76),
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                        const SizedBox(height: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 3.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.16),
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: const Color(0xFFFAD882).withOpacity(0.35),
-                            ),
-                          ),
-                          child: Text(
-                            roleLabel,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              color: Color(0xFFFAD882),
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      loc.navMore,
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: -0.4,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  if (headerActions != null) headerActions!,
                 ],
               ),
-            ),
-
-            const SizedBox(height: 22),
+              const SizedBox(height: 16),
+              InkWell(
+                onTap: () => SettingsSheet.show(context),
+                borderRadius: BorderRadius.circular(18),
+                child: Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.18),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      ProAvatar(
+                        name: userName,
+                        imageUrl: avatarUrl,
+                        radius: 26,
+                        color: AppColors.goldWarm,
+                        showGoldRing: true,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              userName,
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (userEmail.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                userEmail,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.white.withValues(alpha: 0.78),
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            const SizedBox(height: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 3.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: const Color(0xFFFAD882)
+                                      .withValues(alpha: 0.35),
+                                ),
+                              ),
+                              child: Text(
+                                roleLabel,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFFFAD882),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(
+                        Directionality.of(context) == TextDirection.rtl
+                            ? Icons.chevron_left_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 22,
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          bodyChildren: [
 
             if (isAdmin) ...[
               _buildGroupLabel(p, loc.centerManagement.toUpperCase()),
@@ -460,34 +503,9 @@ class MoreTab extends StatelessWidget {
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (ctx) {
-                              final routePalette = AppColors.of(ctx);
-                              final routeLoc = AppLocalizations.of(ctx);
-                              return Scaffold(
-                                backgroundColor: routePalette.canvas,
-                                appBar: AppBar(
-                                  backgroundColor: routePalette.surface,
-                                  elevation: 0,
-                                  leading: IconButton(
-                                    icon: Icon(
-                                      Icons.arrow_back_ios_new_rounded,
-                                      size: 19,
-                                      color: routePalette.ink,
-                                    ),
-                                    onPressed: () => Navigator.pop(ctx),
-                                  ),
-                                  title: Text(routeLoc.navHomework),
-                                  bottom: PreferredSize(
-                                    preferredSize: const Size.fromHeight(1),
-                                    child: Divider(
-                                      height: 1,
-                                      color: routePalette.border,
-                                    ),
-                                  ),
-                                ),
-                                body: const HomeworkTab(),
-                              );
-                            },
+                            builder: (_) => const Scaffold(
+                              body: HomeworkTab(showBackButton: true),
+                            ),
                           ),
                         );
                       },

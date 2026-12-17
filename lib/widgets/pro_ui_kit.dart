@@ -696,6 +696,7 @@ class ProSearchField extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final String query;
   final VoidCallback? onClear;
+  final bool onDarkHeader;
 
   const ProSearchField({
     super.key,
@@ -704,6 +705,7 @@ class ProSearchField extends StatelessWidget {
     required this.onChanged,
     this.query = '',
     this.onClear,
+    this.onDarkHeader = false,
   });
 
   @override
@@ -712,32 +714,57 @@ class ProSearchField extends StatelessWidget {
     return Container(
       height: 46,
       decoration: BoxDecoration(
-        color: p.surface,
+        color: onDarkHeader ? Colors.white.withValues(alpha: 0.15) : p.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: p.border),
-        boxShadow: [
-          BoxShadow(
-            color: p.isDark
-                ? Colors.black.withOpacity(0.18)
-                : const Color(0xFF102322).withOpacity(0.03),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: onDarkHeader ? Colors.white.withValues(alpha: 0.25) : p.border,
+        ),
+        boxShadow: onDarkHeader
+            ? const []
+            : [
+                BoxShadow(
+                  color: p.isDark
+                      ? Colors.black.withValues(alpha: 0.18)
+                      : const Color(0xFF102322).withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
       ),
       child: TextField(
         controller: controller,
         onChanged: onChanged,
-        style: TextStyle(color: p.ink, fontSize: 13.5),
+        style: TextStyle(
+          color: onDarkHeader ? Colors.white : p.ink,
+          fontSize: 13.5,
+        ),
+        cursorColor: onDarkHeader ? Colors.white : p.primary,
         decoration: InputDecoration(
           filled: false,
           isDense: true,
           hintText: hintText,
-          hintStyle: TextStyle(color: p.inkMuted, fontSize: 13),
-          prefixIcon: Icon(Icons.search_rounded, size: 19, color: p.inkMuted),
+          hintStyle: TextStyle(
+            color: onDarkHeader
+                ? Colors.white.withValues(alpha: 0.72)
+                : p.inkMuted,
+            fontSize: 13,
+          ),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 19,
+            color: onDarkHeader
+                ? Colors.white.withValues(alpha: 0.82)
+                : p.inkMuted,
+          ),
           suffixIcon: query.isNotEmpty
               ? IconButton(
-                  icon: Icon(Icons.close_rounded, size: 17, color: p.inkSecondary),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: onDarkHeader
+                        ? Colors.white.withValues(alpha: 0.82)
+                        : p.inkSecondary,
+                  ),
                   onPressed: () {
                     controller?.clear();
                     onClear?.call();

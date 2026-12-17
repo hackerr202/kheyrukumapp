@@ -23,12 +23,10 @@ import '../../core/services/supabase_service.dart';
 import '../../core/services/teacher_attendance_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/utils/hijri_date_helper.dart';
-import '../../core/utils/surah_names.dart';
 import '../../widgets/announcement_banner.dart';
+import '../../widgets/curved_green_header_layout.dart';
 import '../../widgets/kheyrukum_nav_bar.dart';
 import '../../widgets/offline_status_banner.dart';
-import '../../widgets/pro_ui_kit.dart';
 import '../announcements/announcements_sheet.dart';
 import '../attendance/admin_teacher_attendance_screen.dart';
 import '../attendance/teacher_attendance_tab.dart';
@@ -328,20 +326,48 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
+  void _openNotificationsSheet() {
+    AnnouncementService.instance.markAllAsRead();
+    _unreadAnnouncementsCount = 0;
+    _updateUnreadTotal();
+    AnnouncementsSheet.show(context, initialTab: 0);
+  }
+
+  late final Widget _headerActions = Builder(
+    builder: (ctx) {
+      final loc = AppLocalizations.of(ctx);
+      return DashboardHeaderActions(
+        unreadCountNotifier: _unreadTotalNotifier,
+        notificationsTooltip: loc.schoolAnnouncements,
+        settingsTooltip: loc.portalSettings,
+        onOpenNotifications: _openNotificationsSheet,
+        onOpenSettings: () => SettingsSheet.show(ctx),
+      );
+    },
+  );
+
   late final Widget _homeTab = HomeTab(
     onNavigateToTab: (index) {
       setState(() {
         _currentTabIndex = index;
       });
     },
+    headerActions: _headerActions,
   );
-  final Widget _studentsTab = const StudentsTab();
-  late final Widget _messagesTab =
-      MessagesTab(newChatTrigger: _messagesNewChatTrigger);
-  final Widget _homeworkTab = const HomeworkTab();
-  final Widget _paymentsTab = const PaymentsScreen(embedded: true);
-  final Widget _teacherAttendanceTab = const TeacherAttendanceTab();
-  final Widget _moreTab = const MoreTab();
+  late final Widget _studentsTab = StudentsTab(headerActions: _headerActions);
+  late final Widget _messagesTab = MessagesTab(
+    newChatTrigger: _messagesNewChatTrigger,
+    headerActions: _headerActions,
+  );
+  late final Widget _homeworkTab = HomeworkTab(headerActions: _headerActions);
+  late final Widget _paymentsTab = PaymentsScreen(
+    embedded: true,
+    headerActions: _headerActions,
+  );
+  late final Widget _teacherAttendanceTab = TeacherAttendanceTab(
+    headerActions: _headerActions,
+  );
+  late final Widget _moreTab = MoreTab(headerActions: _headerActions);
 
   @override
   Widget build(BuildContext context) {
@@ -354,282 +380,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
         return ValueListenableBuilder<String>(
           valueListenable: AuthSessionService.instance.roleNotifier,
           builder: (context, currentRole, _) {
-            final userName = AuthSessionService.instance.userName;
-            final avatarUrl = AuthSessionService.instance.avatarUrl;
-            final displayName =
-                userName.isNotEmpty ? userName : loc.administratorTitle;
             final isSuperAdmin = currentRole == 'superadmin';
-            final isAdmin = currentRole == 'admin' || isSuperAdmin;
             final isTeacher = currentRole == 'teacher';
             final isParent = currentRole == 'parent';
-            final roleLabel = isSuperAdmin
-                ? loc.roleSuperadmin
-                : (isAdmin
-                    ? loc.roleAdmin
-                    : (currentRole == 'teacher'
-                        ? loc.roleTeacher
-                        : loc.roleParent));
-            final roleColor = isSuperAdmin
-                ? p.gold
-                : (isAdmin
-                    ? p.gold
-                    : (currentRole == 'teacher' ? p.primary : p.info));
 
-            String? pageTitle;
-            if (_currentTabIndex == 1) {
-              pageTitle = loc.navCircles;
-            } else if (_currentTabIndex == 2) {
-              pageTitle = loc.navMessages;
-            } else if (_currentTabIndex == 3) {
-              pageTitle = isSuperAdmin ? loc.navPayments : loc.navHomework;
-            } else if (_currentTabIndex == 4) {
-              pageTitle = isParent
-                  ? loc.navPayments
-                  : (isTeacher ? loc.navAttendance : loc.navMore);
-            }
-
-            return Scaffold(
-              backgroundColor: p.canvas,
-              body: Stack(
-                children: [
-                  SafeArea(
-                    bottom: false,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        // Context-Aware Editorial App Header
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  if (pageTitle != null)
-                                    Expanded(
-                                      child: Text(
-                                        pageTitle,
-                                        style: TextStyle(
-                                          fontSize: 22,
-                                          fontWeight: FontWeight.w800,
-                                          color: p.ink,
-                                          letterSpacing: -0.4,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    )
-                                  else ...[
-                                    ProAvatar(
-                                      name: displayName,
-                                      imageUrl: avatarUrl,
-                                      radius: 21,
-                                      color: roleColor,
-                                      showGoldRing: isAdmin,
-                                    ),
-                                    const SizedBox(width: 11),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Text(
-                                            loc.tr('assalamuAlaikumUser', {
-                                              'name': SurahNames.toTitleCase(
-                                                displayName
-                                                    .trim()
-                                                    .split(RegExp(r'\s+'))
-                                                    .first,
-                                              ),
-                                            }),
-                                            style: TextStyle(
-                                              fontSize: 16.5,
-                                              fontWeight: FontWeight.w700,
-                                              color: p.ink,
-                                              letterSpacing: -0.3,
-                                            ),
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                          const SizedBox(height: 3),
-                                          Container(
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 7,
-                                              vertical: 2,
-                                            ),
-                                            decoration: BoxDecoration(
-                                              color: roleColor.withValues(
-                                                  alpha: 0.12),
-                                              borderRadius:
-                                                  BorderRadius.circular(6),
-                                              border: Border.all(
-                                                color: roleColor.withValues(
-                                                    alpha: 0.28),
-                                              ),
-                                            ),
-                                            child: Text(
-                                              roleLabel,
-                                              style: TextStyle(
-                                                fontSize: 9.5,
-                                                fontWeight: FontWeight.w800,
-                                                color: roleColor,
-                                                letterSpacing: 0.3,
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ],
-                                  if (_currentTabIndex == 2 &&
-                                      currentRole != 'parent') ...[
-                                    InkWell(
-                                      onTap: () {
-                                        HapticFeedback.selectionClick();
-                                        _messagesNewChatTrigger.value++;
-                                      },
-                                      borderRadius: BorderRadius.circular(18),
-                                      child: Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 11,
-                                          vertical: 7,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: p.primary,
-                                          borderRadius:
-                                              BorderRadius.circular(18),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            Icon(
-                                              Icons.add_rounded,
-                                              size: 16,
-                                              color: p.onPrimary,
-                                            ),
-                                            const SizedBox(width: 4),
-                                            Text(
-                                              loc.translate('newShortButton'),
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: FontWeight.w700,
-                                                color: p.onPrimary,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  // Notification Bell
-                                  ValueListenableBuilder<int>(
-                                    valueListenable: _unreadTotalNotifier,
-                                    builder: (context, totalUnread, _) {
-                                      return Stack(
-                                        clipBehavior: Clip.none,
-                                        children: [
-                                          _HeaderIconButton(
-                                            icon: Icons
-                                                .notifications_none_rounded,
-                                            tooltip: loc.schoolAnnouncements,
-                                            onTap: () {
-                                              AnnouncementService.instance
-                                                  .markAllAsRead();
-                                              _unreadAnnouncementsCount = 0;
-                                              _updateUnreadTotal();
-                                              AnnouncementsSheet.show(
-                                                context,
-                                                initialTab: 0,
-                                              );
-                                            },
-                                          ),
-                                          if (totalUnread > 0)
-                                            PositionedDirectional(
-                                              top: -4,
-                                              end: -4,
-                                              child: Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                  horizontal: 5,
-                                                  vertical: 2,
-                                                ),
-                                                constraints:
-                                                    const BoxConstraints(
-                                                  minWidth: 18,
-                                                  minHeight: 18,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  color: p.danger,
-                                                  borderRadius:
-                                                      BorderRadius.circular(10),
-                                                  border: Border.all(
-                                                    color: p.canvas,
-                                                    width: 1.5,
-                                                  ),
-                                                ),
-                                                child: Center(
-                                                  child: Text(
-                                                    totalUnread > 9
-                                                        ? '9+'
-                                                        : '$totalUnread',
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 9,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                        ],
-                                      );
-                                    },
-                                  ),
-                                  const SizedBox(width: 8),
-                                  _HeaderIconButton(
-                                    icon: Icons.settings_outlined,
-                                    tooltip: loc.portalSettings,
-                                    onTap: () => SettingsSheet.show(context),
-                                  ),
-                                ],
-                              ),
-                              if (pageTitle == null) ...[
-                                const SizedBox(height: 6),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      Icons.nights_stay_outlined,
-                                      size: 13,
-                                      color: p.gold,
-                                    ),
-                                    const SizedBox(width: 5),
-                                    Expanded(
-                                      child: Text(
-                                        '${HijriDateHelper.format(DateTime.now(), loc)} • ${loc.formatTodayDateBanner()}',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: p.inkSecondary,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-
-                    const OfflineStatusBanner(),
-
-                    // Preserves tab scroll positions & live streams smoothly
-                    Expanded(
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value: CurvedGreenHeaderLayout.lightStatusBarStyle(context),
+              child: Scaffold(
+                backgroundColor: p.canvas,
+                body: Stack(
+                  children: [
+                    // Edge-to-edge tabs: each screen owns its full-bleed curved emerald header
+                    Positioned.fill(
                       child: IndexedStack(
                         index: _currentTabIndex,
                         children: [
@@ -639,13 +401,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           isSuperAdmin ? _paymentsTab : _homeworkTab,
                           isParent
                               ? _paymentsTab
-                              : (isTeacher ? _teacherAttendanceTab : _moreTab),
+                              : (isTeacher
+                                  ? _teacherAttendanceTab
+                                  : _moreTab),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
+
+                    // Non-blocking Offline/Sync Indicator Overlay (zero layout cost when synced)
+                    const Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: SafeArea(
+                        bottom: false,
+                        child: OfflineStatusBanner(),
+                      ),
+                    ),
 
               // Real-time Incoming Announcement Banner
               ValueListenableBuilder<Announcement?>(
@@ -687,8 +459,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               end: Alignment.bottomCenter,
                               stops: const [0.0, 0.35, 0.72, 1.0],
                               colors: [
-                                p.canvas.withOpacity(0.0),
-                                p.canvas.withOpacity(0.86),
+                                p.canvas.withValues(alpha: 0.0),
+                                p.canvas.withValues(alpha: 0.86),
                                 p.canvas,
                                 p.canvas,
                               ],
@@ -769,47 +541,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
-        );
+        ),
+            );
           },
         );
       },
-    );
-  }
-}
-
-class _HeaderIconButton extends StatelessWidget {
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  const _HeaderIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = AppColors.of(context);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(14),
-          child: Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: p.border),
-            ),
-            child: Icon(icon, size: 20, color: p.ink),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -19,9 +19,11 @@ import '../../../core/services/supabase_service.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/surah_names.dart';
 import '../../../widgets/add_student_dialog.dart';
+import '../../../widgets/curved_green_header_layout.dart';
 import '../../../widgets/log_hifz_dialog.dart';
 import '../../../widgets/pro_shimmer.dart';
 import '../../../widgets/pro_ui_kit.dart';
+import '../../admin/halaqah_management_sheet.dart';
 import '../../messages/chat_screen.dart';
 import '../../students/student_full_report_screen.dart';
 
@@ -30,7 +32,9 @@ import '../../students/student_full_report_screen.dart';
 /// 2. Teacher: Assigned circle roster, 1-tap attendance marking, excuse approvals, parent chat, weekly reports.
 /// 3. Parent: Multi-child switcher, Juz progress tracker, attendance history, excuse submission, weekly reports.
 class StudentsTab extends StatefulWidget {
-  const StudentsTab({super.key});
+  final Widget? headerActions;
+
+  const StudentsTab({super.key, this.headerActions});
 
   @override
   State<StudentsTab> createState() => _StudentsTabState();
@@ -38,6 +42,7 @@ class StudentsTab extends StatefulWidget {
 
 class _StudentsTabState extends State<StudentsTab> {
   int _selectedChildIndex = 0;
+  int _adminSegmentIndex = 0; // 0 = Students, 1 = Classes
   String _searchQuery = '';
   String _selectedHalaqahFilter = 'All';
   DateTime _teacherSelectedDate = DateTime.now();
@@ -68,7 +73,28 @@ class _StudentsTabState extends State<StudentsTab> {
                 final students = snapshot.data ?? [];
                 if (snapshot.connectionState == ConnectionState.waiting &&
                     students.isEmpty) {
-                  return const ProCardListSkeleton();
+                  return CurvedGreenHeaderLayout(
+                    mode: CurvedHeaderMode.standard,
+                    headerContent: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            AppLocalizations.of(context).navCircles,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              letterSpacing: -0.4,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (widget.headerActions != null) widget.headerActions!,
+                      ],
+                    ),
+                    bodyChildren: const [ProCardListSkeleton()],
+                  );
                 }
 
                 if (currentRole == 'teacher') {
@@ -176,327 +202,337 @@ class _StudentsTabState extends State<StudentsTab> {
                 _teacherSelectedDate.toIso8601String().substring(0, 10) ==
                     DateTime.now().toIso8601String().substring(0, 10);
 
-            return RefreshIndicator(
-              color: p.primary,
+            return CurvedGreenHeaderLayout(
+              mode: CurvedHeaderMode.standard,
               onRefresh: _handleRefresh,
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
-                children: [
-                  // Hero Class Header
-                  ProHeroCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    loc.translate('assignedClassHeader'),
-                                    style: const TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
-                                      letterSpacing: 1.0,
-                                      color: AppColors.goldWarm,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    assignedHalaqah,
-                                    style: const TextStyle(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w700,
-                                      color: Colors.white,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.14),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: Text(
-                                classStudents.length == 1
-                                    ? loc.translate('studentBadgeOne')
-                                    : loc.tr('studentsBadgeLabel', {
-                                        'count': '${classStudents.length}',
-                                      }),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 11.5,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (myClasses.length > 1) ...[
-                          const SizedBox(height: 12),
-                          SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            child: Row(
-                              children: myClasses.map((c) {
-                                final isSel = c.id == assignedHalaqahId;
-                                final shiftTag = c.isAfternoon
-                                    ? loc.translate('afternoonShiftLabel')
-                                    : loc.translate('morningShiftLabel');
-                                return Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: ChoiceChip(
-                                    label: Text(
-                                      '${c.name} • $shiftTag',
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: isSel
-                                            ? const Color(0xFF102322)
-                                            : Colors.white,
-                                      ),
-                                    ),
-                                    selected: isSel,
-                                    selectedColor: AppColors.goldWarm,
-                                    backgroundColor:
-                                        Colors.white.withOpacity(0.14),
-                                    side: BorderSide(
-                                      color: isSel
-                                          ? AppColors.goldWarm
-                                          : Colors.white.withOpacity(0.25),
-                                    ),
-                                    showCheckmark: false,
-                                    onSelected: (_) {
-                                      HapticFeedback.selectionClick();
-                                      AuthSessionService.instance
-                                          .selectHalaqah(c.id);
-                                    },
-                                  ),
-                                );
-                              }).toList(),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 16),
-                // Date Picker + Mark All Present
-                Row(
-                  children: [
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: _teacherSelectedDate,
-                          firstDate: DateTime.now()
-                              .subtract(const Duration(days: 90)),
-                          lastDate:
-                              DateTime.now().add(const Duration(days: 7)),
-                        );
-                        if (picked != null && mounted) {
-                          setState(() => _teacherSelectedDate = picked);
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(12),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.12),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Colors.white.withOpacity(0.22),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.calendar_today_rounded,
-                              size: 14,
-                              color: AppColors.goldWarm,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              isToday
-                                  ? loc.tr('todayDateParens', {
-                                      'date':
-                                          '${_teacherSelectedDate.month}/${_teacherSelectedDate.day}',
-                                    })
-                                  : '${_teacherSelectedDate.year}-${_teacherSelectedDate.month.toString().padLeft(2, '0')}-${_teacherSelectedDate.day.toString().padLeft(2, '0')}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(width: 2),
-                            Icon(
-                              Icons.arrow_drop_down_rounded,
-                              size: 18,
-                              color: Colors.white.withOpacity(0.8),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    ElevatedButton.icon(
-                      onPressed: classStudents.isEmpty
-                          ? null
-                          : () async {
-                              try {
-                                await StudentService.instance
-                                    .markHalaqahAllPresent(
-                                  halaqahName: assignedHalaqah,
-                                  halaqahId: assignedHalaqahId,
-                                  markedBy: AuthSessionService.instance.userName,
-                                  date: _teacherSelectedDate,
-                                );
-                                if (!mounted) return;
-                                setState(() {});
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        loc.translate('allPresentSuccessMsg'),
-                                      ),
-                                      backgroundColor: p.success,
-                                    ),
-                                  );
-                                }
-                              } catch (e) {
-                                if (!mounted) return;
-                                if (context.mounted) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        loc.tr('failedMarkAttendanceMsg', {
-                                          'error':
-                                              SupabaseService.cleanErrorMessage(
-                                                  e),
-                                        }),
-                                      ),
-                                      backgroundColor: p.danger,
-                                    ),
-                                  );
-                                }
-                              }
-                            },
-                      icon: const Icon(Icons.done_all_rounded, size: 15),
-                      label: Text(
-                        loc.translate('allPresentAction'),
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.goldWarm,
-                        foregroundColor: const Color(0xFF102322),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                // 5-Column Glass Attendance Summary
-                Row(
-                  children: [
-                    _buildAttCounterChip(
-                        loc.present, '$presentCount', const Color(0xFF4ADE80)),
-                    const SizedBox(width: 6),
-                    _buildAttCounterChip(
-                        loc.lateStatus, '$lateCount', AppColors.goldWarm),
-                    const SizedBox(width: 6),
-                    _buildAttCounterChip(
-                        loc.absent, '$absentCount', const Color(0xFFFCA5A5)),
-                    const SizedBox(width: 6),
-                    _buildAttCounterChip(
-                        loc.excused, '$excusedCount', const Color(0xFFC4B5FD)),
-                    const SizedBox(width: 6),
-                    _buildAttCounterChip(
-                        loc.openStatus, '$unmarkedCount', Colors.white70),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 20),
-
-          // Pending Absence Requests
-          StreamBuilder<List<AbsenceRequest>>(
-            stream: AbsenceService.instance.requestsStream,
-            initialData: AbsenceService.instance.allRequests,
-            builder: (context, reqSnapshot) {
-              final pendingRequests = AbsenceService.instance
-                  .getPendingRequestsForHalaqah(
-                assignedHalaqah,
-                halaqahId: assignedHalaqahId,
-              );
-              if (pendingRequests.isEmpty) return const SizedBox.shrink();
-
-              return Column(
+              headerContent: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ProSectionHeader(
-                    title: loc.tr('pendingAbsenceExcusesTitle', {
-                      'count': '${pendingRequests.length}',
-                    }),
-                    subtitle: loc.translate('submittedByParentsSubtitle'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          loc.navCircles,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            letterSpacing: -0.4,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (widget.headerActions != null) widget.headerActions!,
+                    ],
                   ),
-                  const SizedBox(height: 10),
-                  ...pendingRequests.map(
-                    (req) => _buildPendingAbsenceExcuseCard(
-                      context: context,
-                      req: req,
-                      p: p,
-                      loc: loc,
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              loc.translate('assignedClassHeader'),
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.0,
+                                color: AppColors.goldWarm,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              assignedHalaqah,
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                                height: 1.2,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          classStudents.length == 1
+                              ? loc.translate('studentBadgeOne')
+                              : loc.tr('studentsBadgeLabel', {
+                                  'count': '${classStudents.length}',
+                                }),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (myClasses.length > 1) ...[
+                    const SizedBox(height: 12),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: myClasses.map((c) {
+                          final isSel = c.id == assignedHalaqahId;
+                          final shiftTag = c.isAfternoon
+                              ? loc.translate('afternoonShiftLabel')
+                              : loc.translate('morningShiftLabel');
+                          return Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: ChoiceChip(
+                              label: Text(
+                                '${c.name} • $shiftTag',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: isSel
+                                      ? const Color(0xFF102322)
+                                      : Colors.white,
+                                ),
+                              ),
+                              selected: isSel,
+                              selectedColor: AppColors.goldWarm,
+                              backgroundColor:
+                                  Colors.white.withValues(alpha: 0.14),
+                              side: BorderSide(
+                                color: isSel
+                                    ? AppColors.goldWarm
+                                    : Colors.white.withValues(alpha: 0.25),
+                              ),
+                              showCheckmark: false,
+                              onSelected: (_) {
+                                HapticFeedback.selectionClick();
+                                AuthSessionService.instance
+                                    .selectHalaqah(c.id);
+                              },
+                            ),
+                          );
+                        }).toList(),
+                      ),
                     ),
+                  ],
+                  const SizedBox(height: 14),
+                  // Date Picker + Mark All Present
+                  Row(
+                    children: [
+                      InkWell(
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _teacherSelectedDate,
+                            firstDate: DateTime.now()
+                                .subtract(const Duration(days: 90)),
+                            lastDate:
+                                DateTime.now().add(const Duration(days: 7)),
+                          );
+                          if (picked != null && mounted) {
+                            setState(() => _teacherSelectedDate = picked);
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.22),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.calendar_today_rounded,
+                                size: 14,
+                                color: AppColors.goldWarm,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                isToday
+                                    ? loc.tr('todayDateParens', {
+                                        'date':
+                                            '${_teacherSelectedDate.month}/${_teacherSelectedDate.day}',
+                                      })
+                                    : '${_teacherSelectedDate.year}-${_teacherSelectedDate.month.toString().padLeft(2, '0')}-${_teacherSelectedDate.day.toString().padLeft(2, '0')}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.arrow_drop_down_rounded,
+                                size: 18,
+                                color: Colors.white.withValues(alpha: 0.8),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      ElevatedButton.icon(
+                        onPressed: classStudents.isEmpty
+                            ? null
+                            : () async {
+                                try {
+                                  await StudentService.instance
+                                      .markHalaqahAllPresent(
+                                    halaqahName: assignedHalaqah,
+                                    halaqahId: assignedHalaqahId,
+                                    markedBy:
+                                        AuthSessionService.instance.userName,
+                                    date: _teacherSelectedDate,
+                                  );
+                                  if (!mounted) return;
+                                  setState(() {});
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          loc.translate('allPresentSuccessMsg'),
+                                        ),
+                                        backgroundColor: p.success,
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (!mounted) return;
+                                  if (context.mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          loc.tr('failedMarkAttendanceMsg', {
+                                            'error':
+                                                SupabaseService.cleanErrorMessage(
+                                                    e),
+                                          }),
+                                        ),
+                                        backgroundColor: p.danger,
+                                      ),
+                                    );
+                                  }
+                                }
+                              },
+                        icon: const Icon(Icons.done_all_rounded, size: 15),
+                        label: Text(
+                          loc.translate('allPresentAction'),
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.goldWarm,
+                          foregroundColor: const Color(0xFF102322),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 14),
+                  // 5-Column Glass Attendance Summary
+                  Row(
+                    children: [
+                      _buildAttCounterChip(
+                          loc.present, '$presentCount', const Color(0xFF4ADE80)),
+                      const SizedBox(width: 6),
+                      _buildAttCounterChip(
+                          loc.lateStatus, '$lateCount', AppColors.goldWarm),
+                      const SizedBox(width: 6),
+                      _buildAttCounterChip(
+                          loc.absent, '$absentCount', const Color(0xFFFCA5A5)),
+                      const SizedBox(width: 6),
+                      _buildAttCounterChip(
+                          loc.excused, '$excusedCount', const Color(0xFFC4B5FD)),
+                      const SizedBox(width: 6),
+                      _buildAttCounterChip(
+                          loc.openStatus, '$unmarkedCount', Colors.white70),
+                    ],
+                  ),
                 ],
-              );
-            },
-          ),
+              ),
+              bodyChildren: [
+                // Pending Absence Requests
+                StreamBuilder<List<AbsenceRequest>>(
+                  stream: AbsenceService.instance.requestsStream,
+                  initialData: AbsenceService.instance.allRequests,
+                  builder: (context, reqSnapshot) {
+                    final pendingRequests = AbsenceService.instance
+                        .getPendingRequestsForHalaqah(
+                      assignedHalaqah,
+                      halaqahId: assignedHalaqahId,
+                    );
+                    if (pendingRequests.isEmpty) return const SizedBox.shrink();
 
-          ProSectionHeader(
-            title: loc.translate('classAttendanceSheetTitle'),
-            subtitle: loc.translate('classAttendanceSheetSubtitle'),
-          ),
-          const SizedBox(height: 12),
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        ProSectionHeader(
+                          title: loc.tr('pendingAbsenceExcusesTitle', {
+                            'count': '${pendingRequests.length}',
+                          }),
+                          subtitle: loc.translate('submittedByParentsSubtitle'),
+                        ),
+                        const SizedBox(height: 10),
+                        ...pendingRequests.map(
+                          (req) => _buildPendingAbsenceExcuseCard(
+                            context: context,
+                            req: req,
+                            p: p,
+                            loc: loc,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    );
+                  },
+                ),
 
-          if (classStudents.isEmpty)
-            ProEmptyState(
-              icon: Icons.people_outline_rounded,
-              title: loc.translate('noStudentsInThisCircleTitle'),
-              message: loc.tr('studentsAssignedByAdminMsg', {
-                'circle': assignedHalaqah,
-              }),
-            )
-          else
-            ...classStudents
-                .map((s) => _buildTeacherStudentCard(context, s, p)),
-        ],
-      ),
-    );
+                ProSectionHeader(
+                  title: loc.translate('classAttendanceSheetTitle'),
+                  subtitle: loc.translate('classAttendanceSheetSubtitle'),
+                ),
+                const SizedBox(height: 12),
+
+                if (classStudents.isEmpty)
+                  ProEmptyState(
+                    icon: Icons.people_outline_rounded,
+                    title: loc.translate('noStudentsInThisCircleTitle'),
+                    message: loc.tr('studentsAssignedByAdminMsg', {
+                      'circle': assignedHalaqah,
+                    }),
+                  )
+                else
+                  ...classStudents
+                      .map((s) => _buildTeacherStudentCard(context, s, p)),
+              ],
+            );
           },
         );
       },
@@ -722,6 +758,7 @@ class _StudentsTabState extends State<StudentsTab> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ProAvatar(
                   name: student.fullName,
@@ -733,32 +770,18 @@ class _StudentsTabState extends State<StudentsTab> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            student.fullName,
-                            style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: p.ink,
-                            ),
-                          ),
-                          if (genderLabel != null)
-                            ProStatusPill(
-                              label: genderLabel,
-                              color: student.gender == 'male'
-                                  ? p.primary
-                                  : p.gold,
-                              icon: student.gender == 'male'
-                                  ? Icons.male_rounded
-                                  : Icons.female_rounded,
-                            ),
-                        ],
+                      Text(
+                        student.fullName,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: p.ink,
+                          height: 1.25,
+                        ),
                       ),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: 3),
                       Text(
                         loc.tr('juzSurahAyahSummary', {
                           'juz': '${student.currentJuz}',
@@ -773,13 +796,43 @@ class _StudentsTabState extends State<StudentsTab> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
-                ProStatusPill(
-                  label: student.parentName,
-                  icon: Icons.family_restroom_rounded,
-                  color: p.gold,
-                ),
               ],
+            ),
+            const SizedBox(height: 8),
+            Builder(
+              builder: (_) {
+                final cleanParent = student.parentName.trim();
+                final hasParent =
+                    (student.parentId != null &&
+                            student.parentId!.trim().isNotEmpty) ||
+                        (cleanParent.isNotEmpty &&
+                            cleanParent.toLowerCase() != 'parent' &&
+                            cleanParent.toLowerCase() != 'unassigned');
+                return Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (genderLabel != null)
+                      ProStatusPill(
+                        label: genderLabel,
+                        color: student.gender == 'male' ? p.primary : p.gold,
+                        icon: student.gender == 'male'
+                            ? Icons.male_rounded
+                            : Icons.female_rounded,
+                      ),
+                    ProStatusPill(
+                      label: hasParent
+                          ? cleanParent
+                          : loc.translate('noParentLinkedLabel'),
+                      icon: hasParent
+                          ? Icons.family_restroom_rounded
+                          : Icons.person_off_outlined,
+                      color: hasParent ? p.gold : p.inkMuted,
+                    ),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 14),
             Row(
@@ -1130,20 +1183,40 @@ class _StudentsTabState extends State<StudentsTab> {
       BuildContext context, List<Student> children, AppPalette p) {
     final loc = AppLocalizations.of(context);
     if (children.isEmpty) {
-      return RefreshIndicator(
-        color: p.primary,
+      return CurvedGreenHeaderLayout(
+        mode: CurvedHeaderMode.compact,
         onRefresh: _handleRefresh,
-        child: ListView(
-          padding: const EdgeInsets.all(24),
+        headerContent: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 40),
-            ProEmptyState(
-              icon: Icons.family_restroom_rounded,
-              title: loc.noLinkedChildrenTitle,
-              message: loc.noLinkedChildrenDesc,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    loc.navCircles,
+                    style: const TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                      letterSpacing: -0.4,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (widget.headerActions != null) widget.headerActions!,
+              ],
             ),
           ],
         ),
+        bodyChildren: [
+          const SizedBox(height: 24),
+          ProEmptyState(
+            icon: Icons.family_restroom_rounded,
+            title: loc.noLinkedChildrenTitle,
+            message: loc.noLinkedChildrenDesc,
+          ),
+        ],
       );
     }
 
@@ -1157,27 +1230,32 @@ class _StudentsTabState extends State<StudentsTab> {
         StudentService.instance.getTodayAttendanceForStudent(currentChild.id);
     final juzProgress = (currentChild.currentJuz / 30.0).clamp(0.03, 1.0);
 
-    return RefreshIndicator(
-      color: p.primary,
+    return CurvedGreenHeaderLayout(
+      mode: CurvedHeaderMode.standard,
       onRefresh: _handleRefresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
+      headerContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (children.length > 1) ...[
-            Text(
-              loc.tr('myEnrolledChildrenHeader', {
-                'count': '${children.length}',
-              }),
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w700,
-                color: p.inkSecondary,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  loc.navCircles,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.4,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
+              if (widget.headerActions != null) widget.headerActions!,
+            ],
+          ),
+          if (children.length > 1) ...[
+            const SizedBox(height: 12),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               child: Row(
@@ -1185,49 +1263,38 @@ class _StudentsTabState extends State<StudentsTab> {
                   final child = children[index];
                   final isSelected = _selectedChildIndex == index;
                   return Padding(
-                    padding: const EdgeInsets.only(right: 10),
+                    padding: const EdgeInsetsDirectional.only(end: 8),
                     child: InkWell(
-                      onTap: () => setState(() => _selectedChildIndex = index),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        AuthSessionService.instance.selectChild(child.id);
+                        setState(() => _selectedChildIndex = index);
+                      },
                       borderRadius: BorderRadius.circular(20),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 200),
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8),
+                            horizontal: 12, vertical: 6),
                         decoration: BoxDecoration(
-                          color: isSelected ? p.primary : p.surface,
+                          color: isSelected
+                              ? AppColors.goldWarm
+                              : Colors.white.withValues(alpha: 0.14),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: isSelected ? p.primary : p.border,
+                            color: isSelected
+                                ? AppColors.goldWarm
+                                : Colors.white.withValues(alpha: 0.25),
                           ),
                         ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 11,
-                              backgroundColor: isSelected
-                                  ? Colors.white.withOpacity(0.22)
-                                  : p.primarySoft,
-                              child: Text(
-                                child.fullName.isNotEmpty
-                                    ? child.fullName[0].toUpperCase()
-                                    : 'S',
-                                style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: isSelected ? Colors.white : p.primary,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              child.fullName,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: isSelected ? Colors.white : p.ink,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          child.fullName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected
+                                ? const Color(0xFF102322)
+                                : Colors.white,
+                          ),
                         ),
                       ),
                     ),
@@ -1235,407 +1302,368 @@ class _StudentsTabState extends State<StudentsTab> {
                 }),
               ),
             ),
-            const SizedBox(height: 16),
           ],
-
-          // Hero Child Learning Card
-          ProHeroCard(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            currentChild.halaqahName.toUpperCase(),
+                    Text(
+                      currentChild.halaqahName.toUpperCase(),
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.9,
+                        color: AppColors.goldWarm,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            currentChild.fullName,
                             style: const TextStyle(
-                              fontSize: 10.5,
+                              fontSize: 18,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: 0.9,
-                              color: AppColors.goldWarm,
+                              color: Colors.white,
+                              height: 1.2,
                             ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  currentChild.fullName,
+                        ),
+                        if (loc.localizedGender(currentChild.gender) !=
+                            null) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  currentChild.gender == 'male'
+                                      ? Icons.male_rounded
+                                      : Icons.female_rounded,
+                                  size: 12,
+                                  color: AppColors.goldWarm,
+                                ),
+                                const SizedBox(width: 3),
+                                Text(
+                                  loc.localizedGender(currentChild.gender)!,
                                   style: const TextStyle(
-                                    fontSize: 19,
+                                    fontSize: 10.5,
                                     fontWeight: FontWeight.w700,
                                     color: Colors.white,
                                   ),
                                 ),
-                              ),
-                              if (AppLocalizations.of(context)
-                                      .localizedGender(currentChild.gender) !=
-                                  null) ...[
-                                const SizedBox(width: 8),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 2.5,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white.withOpacity(0.16),
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      Icon(
-                                        currentChild.gender == 'male'
-                                            ? Icons.male_rounded
-                                            : Icons.female_rounded,
-                                        size: 12,
-                                        color: AppColors.goldWarm,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        AppLocalizations.of(context)
-                                            .localizedGender(
-                                                currentChild.gender)!,
-                                        style: const TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: Colors.white,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
                               ],
-                            ],
+                            ),
                           ),
                         ],
-                      ),
+                      ],
                     ),
-                    ElevatedButton.icon(
-                      onPressed: () async {
-                        final loc = AppLocalizations.of(context);
-                        final halaqahs = HalaqahService.instance.halaqahs;
-                        final hMatch = halaqahs.where((h) =>
-                            h.name.toLowerCase() ==
-                            currentChild.halaqahName.toLowerCase());
-                        final teacherName = (hMatch.isNotEmpty &&
-                                hMatch.first.teacherName != 'Unassigned')
-                            ? hMatch.first.teacherName
-                            : loc.assignedUstazTitle;
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                onPressed: () async {
+                  final halaqahs = HalaqahService.instance.halaqahs;
+                  final hMatch = halaqahs.where((h) =>
+                      h.name.toLowerCase() ==
+                      currentChild.halaqahName.toLowerCase());
+                  final teacherName = (hMatch.isNotEmpty &&
+                          hMatch.first.teacherName != 'Unassigned')
+                      ? hMatch.first.teacherName
+                      : loc.assignedUstazTitle;
 
-                        try {
-                          final convo =
-                              await MessagingService.instance.startParentChat(
-                            parentId: AuthSessionService.instance.userId,
-                            parentName: AuthSessionService.instance.userName,
+                  try {
+                    final convo =
+                        await MessagingService.instance.startParentChat(
+                      parentId: AuthSessionService.instance.userId,
+                      parentName: AuthSessionService.instance.userName,
+                      targetRole: 'teacher',
+                      targetName: teacherName,
+                      targetId:
+                          hMatch.isNotEmpty ? hMatch.first.teacherId : null,
+                      halaqahName: currentChild.halaqahName,
+                      halaqahId: currentChild.halaqahId,
+                    );
+
+                    if (context.mounted) {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => ChatScreen(
+                            conversationId: convo.id,
+                            conversationTitle: convo.title,
                             targetRole: 'teacher',
-                            targetName: teacherName,
-                            targetId:
-                                hMatch.isNotEmpty ? hMatch.first.teacherId : null,
-                            halaqahName: currentChild.halaqahName,
-                            halaqahId: currentChild.halaqahId,
-                          );
-
-                          if (context.mounted) {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ChatScreen(
-                                  conversationId: convo.id,
-                                  conversationTitle: convo.title,
-                                  targetRole: 'teacher',
-                                ),
-                              ),
-                            );
-                          }
-                        } catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  loc.tr('couldNotOpenChatMsg', {
-                                    'error':
-                                        SupabaseService.cleanErrorMessage(e),
-                                  }),
-                                ),
-                                backgroundColor: p.danger,
-                              ),
-                            );
-                          }
-                        }
-                      },
-                      icon: const Icon(Icons.chat_bubble_outline_rounded,
-                          size: 14),
-                      label: Text(
-                          AppLocalizations.of(context)
-                              .translate('messageUstazAction'),
-                          style: const TextStyle(fontSize: 11.5)),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.goldWarm,
-                        foregroundColor: const Color(0xFF102322),
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 8),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      AppLocalizations.of(context)
-                          .translate('quranMemorizationProgressTitle'),
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: Colors.white.withOpacity(0.8),
-                      ),
-                    ),
-                    Text(
-                      AppLocalizations.of(context).tr('juzOf30', {
-                        'juz': '${currentChild.currentJuz}',
-                      }),
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.goldWarm,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: LinearProgressIndicator(
-                    value: juzProgress,
-                    minHeight: 6,
-                    backgroundColor: Colors.white.withOpacity(0.18),
-                    valueColor: const AlwaysStoppedAnimation<Color>(
-                      AppColors.goldWarm,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    _buildHeroMetricTile(
-                      AppLocalizations.of(context)
-                          .translate('currentJuzMetric'),
-                      AppLocalizations.of(context)
-                          .tr('juzShort', {'juz': '${currentChild.currentJuz}'}),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildHeroMetricTile(
-                      AppLocalizations.of(context).surahLabel,
-                      SurahNames.nameFor(
-                        currentChild.currentSurah,
-                        languageCode:
-                            AppLocalizations.of(context).locale.languageCode,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _buildHeroMetricTile(
-                      AppLocalizations.of(context).translate('ayahMetric'),
-                      AppLocalizations.of(context).tr('ayahValueLabel', {
-                        'ayah': '${currentChild.currentAyah}',
-                      }),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 16),
-
-          // Today's Attendance Banner
-          ProCard(
-            borderColor: (todayAtt?.status == 'present'
-                    ? p.success
-                    : p.warning)
-                .withOpacity(0.4),
-            child: Row(
-              children: [
-                Container(
-                  width: 42,
-                  height: 42,
-                  decoration: BoxDecoration(
-                    color: (todayAtt?.status == 'present'
-                            ? p.success
-                            : p.warning)
-                        .withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(
-                    todayAtt?.status == 'present'
-                        ? Icons.check_circle_rounded
-                        : Icons.schedule_rounded,
-                    color:
-                        todayAtt?.status == 'present' ? p.success : p.warning,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        loc.tr('todayAttBadge', {
-                          'status': todayAtt != null
-                              ? loc.localizedAttendanceStatus(todayAtt.status)
-                              : loc.unrecordedStatus,
-                        }),
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: todayAtt?.status == 'present'
-                              ? p.success
-                              : p.warning,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        todayAtt?.teacherRemarks ??
-                            loc.translate('ustazWillMarkMsg'),
-                        style: TextStyle(fontSize: 12, color: p.inkSecondary),
-                      ),
-                    ],
-                  ),
+                      );
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            loc.tr('couldNotOpenChatMsg', {
+                              'error': SupabaseService.cleanErrorMessage(e),
+                            }),
+                          ),
+                          backgroundColor: p.danger,
+                        ),
+                      );
+                    }
+                  }
+                },
+                icon: const Icon(Icons.chat_bubble_outline_rounded, size: 14),
+                label: Text(
+                  loc.translate('messageUstazAction'),
+                  style: const TextStyle(fontSize: 11.5),
                 ),
-              ],
-            ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.goldWarm,
+                  foregroundColor: const Color(0xFF102322),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+                ),
+              ),
+            ],
           ),
-
-          const SizedBox(height: 22),
-
-          ProSectionHeader(
-            title: loc.translate('attendanceHistoryTitle'),
-            trailing: ElevatedButton.icon(
-              onPressed: () =>
-                  _showRequestAbsenceDialog(context, currentChild),
-              icon: const Icon(Icons.edit_calendar_rounded, size: 14),
-              label: Text(AppLocalizations.of(context).requestExcuse,
-                  style: const TextStyle(fontSize: 11.5)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: p.excused,
-                foregroundColor: Colors.white,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          const SizedBox(height: 14),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                loc.translate('quranMemorizationProgressTitle'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: Colors.white.withValues(alpha: 0.8),
+                ),
+              ),
+              Text(
+                loc.tr('juzOf30', {'juz': '${currentChild.currentJuz}'}),
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.goldWarm,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(6),
+            child: LinearProgressIndicator(
+              value: juzProgress,
+              minHeight: 6,
+              backgroundColor: Colors.white.withValues(alpha: 0.18),
+              valueColor: const AlwaysStoppedAnimation<Color>(
+                AppColors.goldWarm,
               ),
             ),
           ),
-
-          // Live Absence Excuse Requests
-          StreamBuilder<List<AbsenceRequest>>(
-            stream: AbsenceService.instance.requestsStream,
-            initialData: AbsenceService.instance.allRequests,
-            builder: (context, snapshot) {
-              final loc = AppLocalizations.of(context);
-              final childRequests = (snapshot.data ?? [])
-                  .where((r) => r.studentId == currentChild.id)
-                  .toList();
-              if (childRequests.isEmpty) return const SizedBox.shrink();
-
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 12),
-                  ...childRequests.map((req) {
-                    final reqColor = req.isApproved
-                        ? p.success
-                        : (req.isDeclined ? p.danger : p.warning);
-                    final reqLabel = req.isApproved
-                        ? loc.approved
-                        : (req.isDeclined ? loc.declinedStatus : loc.pending);
-
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ProCard(
-                        padding: const EdgeInsets.all(13),
-                        borderColor: reqColor.withOpacity(0.4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    loc.tr('excuseReasonLine', {
-                                      'reason': loc
-                                          .localizedAbsenceReason(req.reason),
-                                    }),
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                      color: p.ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    '${loc.tr('dateLineLabel', {
-                                      'date': req.date
-                                          .toIso8601String()
-                                          .substring(0, 10),
-                                    })}${req.notes.isNotEmpty ? " • \"${req.notes}\"" : ""}',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      color: p.inkSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            ProStatusPill(label: reqLabel, color: reqColor),
-                          ],
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              );
-            },
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              _buildHeroMetricTile(
+                loc.translate('currentJuzMetric'),
+                loc.tr('juzShort', {'juz': '${currentChild.currentJuz}'}),
+              ),
+              const SizedBox(width: 8),
+              _buildHeroMetricTile(
+                loc.surahLabel,
+                SurahNames.nameFor(
+                  currentChild.currentSurah,
+                  languageCode: loc.locale.languageCode,
+                ),
+              ),
+              const SizedBox(width: 8),
+              _buildHeroMetricTile(
+                loc.translate('ayahMetric'),
+                loc.tr('ayahValueLabel', {'ayah': '${currentChild.currentAyah}'}),
+              ),
+            ],
           ),
-
-          const SizedBox(height: 12),
-          if (attendanceHistory.isEmpty)
-            ProEmptyState(
-              icon: Icons.fact_check_outlined,
-              title: AppLocalizations.of(context)
-                  .translate('noAttendanceLoggedTitle'),
-              message: AppLocalizations.of(context)
-                  .translate('dailyAttendanceAppearHereMsg'),
-            )
-          else
-            ...attendanceHistory.map((att) => _buildAttendanceCard(att, p)),
-
-          const SizedBox(height: 22),
-
-          ProSectionHeader(
-            title: AppLocalizations.of(context)
-                .translate('weeklyQuranProgressReportsTitle'),
-            subtitle: AppLocalizations.of(context)
-                .translate('sabaqSabqiManzilSubtitle'),
-          ),
-          const SizedBox(height: 12),
-          if (weeklyReports.isEmpty)
-            ProEmptyState(
-              icon: Icons.auto_stories_outlined,
-              title:
-                  AppLocalizations.of(context).translate('noWeeklyReportsTitle'),
-              message: AppLocalizations.of(context)
-                  .translate('weeklyReportsAppearHereMsg'),
-            )
-          else
-            ...weeklyReports
-                .map((report) => _buildWeeklyReportCard(report, p)),
         ],
       ),
+      bodyChildren: [
+        // Today's Attendance Banner
+        ProCard(
+          borderColor: (todayAtt?.status == 'present' ? p.success : p.warning)
+              .withValues(alpha: 0.4),
+          child: Row(
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: (todayAtt?.status == 'present' ? p.success : p.warning)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  todayAtt?.status == 'present'
+                      ? Icons.check_circle_rounded
+                      : Icons.schedule_rounded,
+                  color: todayAtt?.status == 'present' ? p.success : p.warning,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      loc.tr('todayAttBadge', {
+                        'status': todayAtt != null
+                            ? loc.localizedAttendanceStatus(todayAtt.status)
+                            : loc.unrecordedStatus,
+                      }),
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: todayAtt?.status == 'present'
+                            ? p.success
+                            : p.warning,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      todayAtt?.teacherRemarks ??
+                          loc.translate('ustazWillMarkMsg'),
+                      style: TextStyle(fontSize: 12, color: p.inkSecondary),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        ProSectionHeader(
+          title: loc.translate('attendanceHistoryTitle'),
+          trailing: ElevatedButton.icon(
+            onPressed: () => _showRequestAbsenceDialog(context, currentChild),
+            icon: const Icon(Icons.edit_calendar_rounded, size: 14),
+            label: Text(loc.requestExcuse,
+                style: const TextStyle(fontSize: 11.5)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: p.excused,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            ),
+          ),
+        ),
+        // Live Absence Excuse Requests
+        StreamBuilder<List<AbsenceRequest>>(
+          stream: AbsenceService.instance.requestsStream,
+          initialData: AbsenceService.instance.allRequests,
+          builder: (context, snapshot) {
+            final childRequests = (snapshot.data ?? [])
+                .where((r) => r.studentId == currentChild.id)
+                .toList();
+            if (childRequests.isEmpty) return const SizedBox.shrink();
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const SizedBox(height: 12),
+                ...childRequests.map((req) {
+                  final reqColor = req.isApproved
+                      ? p.success
+                      : (req.isDeclined ? p.danger : p.warning);
+                  final reqLabel = req.isApproved
+                      ? loc.approved
+                      : (req.isDeclined ? loc.declinedStatus : loc.pending);
+
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ProCard(
+                      padding: const EdgeInsets.all(13),
+                      borderColor: reqColor.withValues(alpha: 0.4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  loc.tr('excuseReasonLine', {
+                                    'reason':
+                                        loc.localizedAbsenceReason(req.reason),
+                                  }),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                    color: p.ink,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${loc.tr('dateLineLabel', {
+                                    'date': req.date
+                                        .toIso8601String()
+                                        .substring(0, 10),
+                                  })}${req.notes.isNotEmpty ? " • \"${req.notes}\"" : ""}',
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.inkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          ProStatusPill(label: reqLabel, color: reqColor),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 12),
+        if (attendanceHistory.isEmpty)
+          ProEmptyState(
+            icon: Icons.fact_check_outlined,
+            title: loc.translate('noAttendanceLoggedTitle'),
+            message: loc.translate('dailyAttendanceAppearHereMsg'),
+          )
+        else
+          ...attendanceHistory.map((att) => _buildAttendanceCard(att, p)),
+        const SizedBox(height: 22),
+        ProSectionHeader(
+          title: loc.translate('weeklyQuranProgressReportsTitle'),
+          subtitle: loc.translate('sabaqSabqiManzilSubtitle'),
+        ),
+        const SizedBox(height: 12),
+        if (weeklyReports.isEmpty)
+          ProEmptyState(
+            icon: Icons.auto_stories_outlined,
+            title: loc.translate('noWeeklyReportsTitle'),
+            message: loc.translate('weeklyReportsAppearHereMsg'),
+          )
+        else
+          ...weeklyReports.map((report) => _buildWeeklyReportCard(report, p)),
+      ],
     );
   }
 
@@ -1789,114 +1817,139 @@ class _StudentsTabState extends State<StudentsTab> {
       return status == 'present' || status == 'late';
     }).length;
 
-    return RefreshIndicator(
-      color: p.primary,
+    return CurvedGreenHeaderLayout(
+      mode: CurvedHeaderMode.standard,
       onRefresh: _handleRefresh,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 124),
+      headerContent: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ProHeroCard(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  loc.navCircles,
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    letterSpacing: -0.4,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (widget.headerActions != null) widget.headerActions!,
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            loc.academyOverview,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.0,
-                              color: Color(0xFFF6CE6B),
-                            ),
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            loc.studentRoster,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                              letterSpacing: -0.2,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      loc.academyOverview,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.0,
+                        color: Color(0xFFF6CE6B),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    ElevatedButton.icon(
-                      onPressed: () {
-                        HapticFeedback.selectionClick();
-                        AddStudentDialog.show(context);
-                      },
-                      icon: const Icon(Icons.person_add_rounded, size: 15),
-                      label: Text(
-                        loc.addStudent,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.goldWarm,
-                        foregroundColor: const Color(0xFF102322),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 9,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
+                    const SizedBox(height: 3),
+                    Text(
+                      _adminSegmentIndex == 0
+                          ? loc.studentRoster
+                          : loc.studyCircles,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        letterSpacing: -0.2,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Row(
-                    children: [
-                      _buildAdminHeroStat(
-                        label: loc.studentsCount,
-                        value: '${allStudents.length}',
-                      ),
-                      _buildAdminHeroDivider(),
-                      _buildAdminHeroStat(
-                        label: loc.circlesCount,
-                        value: '$circleCount',
-                      ),
-                      _buildAdminHeroDivider(),
-                      _buildAdminHeroStat(
-                        label: loc.present,
-                        value: '$presentTodayCount',
-                      ),
-                    ],
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  if (_adminSegmentIndex == 0) {
+                    AddStudentDialog.show(context);
+                  } else {
+                    HalaqahManagementSheet.show(context);
+                  }
+                },
+                icon: Icon(
+                  _adminSegmentIndex == 0
+                      ? Icons.person_add_rounded
+                      : Icons.add_rounded,
+                  size: 15,
+                ),
+                label: Text(
+                  _adminSegmentIndex == 0
+                      ? loc.addStudent
+                      : loc.translate('newClassAction'),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-              ],
-            ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.goldWarm,
+                  foregroundColor: const Color(0xFF102322),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-
+          const SizedBox(height: 16),
+          EmeraldHeaderStatBar(
+            items: [
+              EmeraldHeaderStat(
+                label: loc.studentsCount,
+                value: '${allStudents.length}',
+                onTap: () => setState(() => _adminSegmentIndex = 0),
+              ),
+              EmeraldHeaderStat(
+                label: loc.circlesCount,
+                value: '$circleCount',
+                onTap: () => setState(() => _adminSegmentIndex = 1),
+              ),
+              EmeraldHeaderStat(
+                label: loc.present,
+                value: '$presentTodayCount',
+                onTap: () => setState(() => _adminSegmentIndex = 0),
+              ),
+            ],
+          ),
+        ],
+      ),
+      bodyChildren: [
+        ProSegmentedControl(
+          labels: [loc.studentsCount, loc.navCircles],
+          selectedIndex: _adminSegmentIndex,
+          onChanged: (idx) {
+            HapticFeedback.selectionClick();
+            setState(() => _adminSegmentIndex = idx);
+          },
+        ),
+        const SizedBox(height: 14),
+        if (_adminSegmentIndex == 1)
+          _buildAdminClassesSegment(context, p, loc, allStudents)
+        else ...[
           if (allStudents.isNotEmpty) ...[
             ProSearchField(
               hintText: loc.translate('searchStudentsOrParentsHint'),
@@ -2020,53 +2073,171 @@ class _StudentsTabState extends State<StudentsTab> {
               ),
             ),
         ],
-      ),
+      ],
     );
   }
 
-  Widget _buildAdminHeroStat({
-    required String label,
-    required String value,
-  }) {
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  Widget _buildAdminClassesSegment(
+    BuildContext context,
+    AppPalette p,
+    AppLocalizations loc,
+    List<Student> allStudents,
+  ) {
+    return ValueListenableBuilder<List<Halaqah>>(
+      valueListenable: HalaqahService.instance.halaqahsNotifier,
+      builder: (context, halaqahs, _) {
+        if (halaqahs.isEmpty) {
+          return ProEmptyState(
+            icon: Icons.menu_book_outlined,
+            title: loc.studyCircles,
+            message: loc.translate('manageCirclesSubtitle'),
+            actionLabel: loc.translate('newClassAction'),
+            onAction: () => HalaqahManagementSheet.show(context),
+          );
+        }
+
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              value,
-              style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.w800,
-                color: Colors.white,
-                letterSpacing: -0.6,
-                height: 1.05,
-                fontFeatures: [FontFeature.tabularFigures()],
-              ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: ProSectionHeader(
+                    title: loc.studyCircles,
+                    subtitle: loc.translate('manageCirclesSubtitle'),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () => HalaqahManagementSheet.show(context),
+                  icon: Icon(Icons.tune_rounded, size: 16, color: p.primary),
+                  label: Text(
+                    loc.translate('manageClassesShort'),
+                    style: TextStyle(
+                      color: p.primary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: Colors.white.withOpacity(0.80),
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+            const SizedBox(height: 12),
+            ...halaqahs.map((h) {
+              final enrolledCount = allStudents
+                  .where((s) =>
+                      (s.halaqahId != null && s.halaqahId == h.id) ||
+                      s.halaqahName.trim().toLowerCase() ==
+                          h.name.trim().toLowerCase())
+                  .length;
+              final shiftLabel = h.isAfternoon
+                  ? loc.translate('afternoonShiftLabel')
+                  : loc.translate('morningShiftLabel');
 
-  Widget _buildAdminHeroDivider() {
-    return Container(
-      width: 1,
-      height: 32,
-      color: Colors.white.withOpacity(0.18),
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: ProCard(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedHalaqahFilter = h.name;
+                      _adminSegmentIndex = 0;
+                    });
+                  },
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Icon(
+                          Icons.menu_book_rounded,
+                          color: p.primary,
+                          size: 21,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              h.name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: p.ink,
+                                height: 1.25,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                ProStatusPill(
+                                  label: shiftLabel,
+                                  color: h.isAfternoon ? p.gold : p.primary,
+                                  icon: h.isAfternoon
+                                      ? Icons.wb_twilight_rounded
+                                      : Icons.wb_sunny_outlined,
+                                ),
+                                ProStatusPill(
+                                  label: enrolledCount == 1
+                                      ? loc.translate('studentBadgeOne')
+                                      : loc.tr('studentsBadgeLabel',
+                                          {'count': '$enrolledCount'}),
+                                  color: p.info,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.person_outline_rounded,
+                                  size: 14,
+                                  color: p.inkMuted,
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    h.teacherName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: p.inkSecondary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Directionality.of(context) == TextDirection.rtl
+                            ? Icons.chevron_left_rounded
+                            : Icons.chevron_right_rounded,
+                        size: 20,
+                        color: p.inkMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        );
+      },
     );
   }
 
@@ -2089,9 +2260,17 @@ class _StudentsTabState extends State<StudentsTab> {
     ];
     final metaLine = metaParts.join(' • ');
 
-    final parentLine = student.parentPhone.isNotEmpty
-        ? '${student.parentName} • ${student.parentPhone}'
-        : student.parentName;
+    final cleanParentName = student.parentName.trim();
+    final hasLinkedParent =
+        (student.parentId != null && student.parentId!.trim().isNotEmpty) ||
+            (cleanParentName.isNotEmpty &&
+                cleanParentName.toLowerCase() != 'parent' &&
+                cleanParentName.toLowerCase() != 'unassigned');
+    final parentLine = hasLinkedParent
+        ? (student.parentPhone.isNotEmpty
+            ? '${_titleCaseName(cleanParentName)} • ${student.parentPhone}'
+            : _titleCaseName(cleanParentName))
+        : loc.translate('noParentLinkedLabel');
 
     final reports = StudentService.instance.getWeeklyReportsForStudent(student.id);
     final hifzLogs = StudentService.instance.getHifzLogsForStudent(student.id);
@@ -2115,9 +2294,9 @@ class _StudentsTabState extends State<StudentsTab> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Top Row: Avatar + Name (+ Age/Gender) + Single Circle Pill + Menu
+            // Top Row: Avatar + Full-width Student Name (Amharic-friendly) + Menu
             Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 ProAvatar(
                   name: displayName,
@@ -2132,32 +2311,33 @@ class _StudentsTabState extends State<StudentsTab> {
                     children: [
                       Text(
                         displayName,
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w700,
                           color: p.ink,
+                          height: 1.25,
                         ),
                       ),
                       if (metaLine.isNotEmpty) ...[
-                        const SizedBox(height: 2),
+                        const SizedBox(height: 3),
                         Text(
                           metaLine,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11.5,
                             fontWeight: FontWeight.w500,
                             color: p.inkSecondary,
+                            height: 1.3,
                           ),
                         ),
                       ],
                     ],
                   ),
                 ),
-                const SizedBox(width: 6),
-                ProStatusPill(label: student.halaqahName, color: p.primary),
+                const SizedBox(width: 4),
                 PopupMenuButton<String>(
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
@@ -2302,24 +2482,78 @@ class _StudentsTabState extends State<StudentsTab> {
                 ),
               ],
             ),
+            if (student.halaqahName.trim().isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ProStatusPill(
+                    label: student.halaqahName,
+                    color: p.primary,
+                    icon: Icons.menu_book_rounded,
+                  ),
+                ],
+              ),
+            ],
             const SizedBox(height: 8),
-            // Second Row: Full-width Parent Row with Icon
+            // Parent Row: full name when linked, or muted prompt + Link Parent CTA
             Row(
               children: [
-                Icon(Icons.person_outline_rounded, size: 15, color: p.inkMuted),
+                Icon(
+                  hasLinkedParent
+                      ? Icons.person_outline_rounded
+                      : Icons.person_off_outlined,
+                  size: 15,
+                  color: p.inkMuted,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
                     parentLine,
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: p.inkSecondary,
-                      fontWeight: FontWeight.w500,
+                      color: hasLinkedParent ? p.inkSecondary : p.inkMuted,
+                      fontWeight:
+                          hasLinkedParent ? FontWeight.w500 : FontWeight.w400,
+                      fontStyle:
+                          hasLinkedParent ? FontStyle.normal : FontStyle.italic,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
+                if (!hasLinkedParent) ...[
+                  const SizedBox(width: 8),
+                  InkWell(
+                    onTap: () async {
+                      await AddStudentDialog.show(
+                        context,
+                        existingStudent: student,
+                      );
+                      if (mounted) setState(() {});
+                    },
+                    borderRadius: BorderRadius.circular(10),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: p.primary.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        loc.translate('linkParentCta'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: p.primary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 10),

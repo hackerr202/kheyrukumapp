@@ -9,6 +9,7 @@ import '../../core/services/auth_session_service.dart';
 import '../../core/services/supabase_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_theme.dart';
+import '../../widgets/curved_green_header_layout.dart';
 import '../../widgets/islamic_pattern_painter.dart';
 import '../../widgets/pro_ui_kit.dart';
 
@@ -504,24 +505,42 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     final p = AppColors.of(context);
     final loc = AppLocalizations.of(context);
+    final topInset = MediaQuery.paddingOf(context).top;
 
-    return Scaffold(
-      backgroundColor: p.canvas,
-      body: SingleChildScrollView(
-        physics: const BouncingScrollPhysics(),
-        child: Column(
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: CurvedGreenHeaderLayout.lightStatusBarStyle(context),
+      child: Scaffold(
+        backgroundColor: p.canvas,
+        resizeToAvoidBottomInset: true,
+        body: Stack(
           children: [
-            // Full-bleed curved Deep Pine Sanctuary Header
-            Stack(
-              children: [
-                Container(
-                  width: double.infinity,
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    MediaQuery.of(context).padding.top + 22,
-                    24,
-                    58,
-                  ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: topInset + 180,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: CurvedGreenHeaderLayout.headerGradient(p),
+                ),
+              ),
+            ),
+            SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                children: [
+                  // Full-bleed curved Deep Pine Sanctuary Header
+                  Stack(
+                    children: [
+                      Container(
+                        width: double.infinity,
+                        padding: EdgeInsets.fromLTRB(
+                          24,
+                          topInset + 22,
+                          24,
+                          58,
+                        ),
                   decoration: const BoxDecoration(
                     gradient: LinearGradient(
                       colors: [AppColors.pineRich, AppColors.pinePrimary, AppColors.pineDeep],
@@ -767,31 +786,39 @@ class _AuthScreenState extends State<AuthScreen> {
               ),
             ),
 
-            // Sleek Support Bar
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Column(
-                  children: [
-                    Text(
-                      loc.translate('needAssistancePrompt'),
-                      style: TextStyle(
-                        color: p.inkSecondary,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
+            // Sleek Support Bar (SafeArea-protected from gesture nav bar)
+            SafeArea(
+              top: false,
+              bottom: true,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 440),
+                  child: Column(
+                    children: [
+                      Text(
+                        loc.translate('needAssistancePrompt'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: p.inkSecondary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildSocialLinksRow(p),
-                  ],
+                      const SizedBox(height: 12),
+                      _buildSocialLinksRow(p),
+                    ],
+                  ),
                 ),
               ),
             ),
           ],
         ),
       ),
-    );
+    ],
+  ),
+),
+);
   }
 
   Widget _buildLoginForm(AppPalette p) {
@@ -1281,8 +1308,10 @@ class _AuthScreenState extends State<AuthScreen> {
 
   Widget _buildSocialLinksRow(AppPalette p) {
     final loc = AppLocalizations.of(context);
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 10,
+      runSpacing: 10,
       children: [
         _buildSocialChip(
           p: p,
@@ -1291,7 +1320,6 @@ class _AuthScreenState extends State<AuthScreen> {
           color: const Color(0xFF0EA5E9),
           onTap: () => _launchExternalUrl(telegramLink),
         ),
-        const SizedBox(width: 10),
         _buildSocialChip(
           p: p,
           icon: Icons.chat_rounded,
@@ -1299,7 +1327,6 @@ class _AuthScreenState extends State<AuthScreen> {
           color: p.success,
           onTap: () => _launchExternalUrl(whatsappLink),
         ),
-        const SizedBox(width: 10),
         _buildSocialChip(
           p: p,
           icon: Icons.support_agent_rounded,
