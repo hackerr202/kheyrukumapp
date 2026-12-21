@@ -522,7 +522,7 @@ class _AnnouncementsSheetState extends State<AnnouncementsSheet> {
         NotificationCenterService.instance.markAsRead(item.id);
         Navigator.of(context).pop();
         PushNotificationService.instance.triggerNotificationNavigation({
-          ...item.data,
+          ...?item.data,
           'type': item.type,
         });
       },
@@ -597,7 +597,7 @@ class _AnnouncementsSheetState extends State<AnnouncementsSheet> {
                       Navigator.of(context).pop();
                       PushNotificationService.instance
                           .triggerNotificationNavigation({
-                        ...item.data,
+                        ...?item.data,
                         'type': item.type,
                       });
                     },
