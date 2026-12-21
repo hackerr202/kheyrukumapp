@@ -151,6 +151,12 @@ class PushNotificationService {
     }
   }
 
+  /// Triggers unified in-app navigation for a tapped notification (from either
+  /// the OS tray or the in-app Notifications sheet).
+  void triggerNotificationNavigation(Map<String, dynamic> data) {
+    _recordNotificationTap(data);
+  }
+
   Map<String, dynamic> _parseLocalPayload(String? payload) {
     if (payload == null || payload.trim().isEmpty) return {};
     final trimmed = payload.trim();
@@ -829,12 +835,18 @@ class PushNotificationService {
         ),
       );
 
+      final effectivePayload = payload ??
+          jsonEncode({
+            if (data != null) ...data,
+            'type': type,
+          });
+
       await _notificationsPlugin.show(
         notifId,
         finalTitle,
         finalBody,
         platformDetails,
-        payload: payload ?? jsonEncode({'type': type}),
+        payload: effectivePayload,
       );
 
       NotificationCenterService.instance.addNotification(

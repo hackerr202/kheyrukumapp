@@ -7,7 +7,23 @@ import 'pro_ui_kit.dart';
 
 /// Calm non-blocking offline & auto-sync banner mounted in Dashboard & Chat screens.
 class OfflineStatusBanner extends StatelessWidget {
-  const OfflineStatusBanner({super.key});
+  final bool fullWidthBar;
+  final bool includeSafeAreaTop;
+
+  const OfflineStatusBanner({
+    super.key,
+    this.fullWidthBar = false,
+    this.includeSafeAreaTop = false,
+  });
+
+  /// Returns whether the banner should currently be visible for the given state.
+  static bool shouldShow(bool isOnline, OfflineSyncStatus status) {
+    return !isOnline ||
+        status.isSyncing ||
+        status.failedCount > 0 ||
+        status.pendingCount > 0 ||
+        status.justSynced;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -20,112 +36,134 @@ class OfflineStatusBanner extends StatelessWidget {
             final p = AppColors.of(context);
             final loc = AppLocalizations.of(context);
 
-            final bool shouldShow = !isOnline ||
-                status.isSyncing ||
-                status.failedCount > 0 ||
-                status.pendingCount > 0 ||
-                status.justSynced;
-
-            if (!shouldShow) {
+            if (!shouldShow(isOnline, status)) {
               return const SizedBox.shrink();
             }
 
-            Color toneColor;
+            Color bgColor;
             IconData? icon;
             String text;
             bool showSpinner = false;
 
             if (status.isSyncing) {
-              toneColor = p.primary;
+              bgColor = AppColors.pinePrimary;
               text = status.pendingCount > 0
                   ? '${loc.syncingPendingChanges} (${status.pendingCount})'
                   : loc.syncingPendingChanges;
               showSpinner = true;
             } else if (status.failedCount > 0) {
-              toneColor = p.danger;
+              bgColor = const Color(0xFFC62828);
               icon = Icons.error_outline_rounded;
               text = '${status.failedCount} ${loc.failedSyncTapToReview}';
             } else if (!isOnline && status.pendingCount > 0) {
-              toneColor = p.warning;
+              bgColor = p.isDark
+                  ? const Color(0xFFB45309)
+                  : const Color(0xFFD97706);
               icon = Icons.cloud_off_rounded;
               text =
                   '${loc.statusOffline} — ${status.pendingCount} ${loc.offlinePendingChanges}. ${loc.offlineWillSync}.';
             } else if (!isOnline) {
-              toneColor = p.warning;
+              bgColor = p.isDark
+                  ? const Color(0xFFB45309)
+                  : const Color(0xFFD97706);
               icon = Icons.wifi_off_rounded;
               text = loc.offlineModeViewingSaved;
             } else if (status.pendingCount > 0) {
-              toneColor = p.primary;
+              bgColor = AppColors.pineRich;
               icon = Icons.schedule_rounded;
               text =
                   '${status.pendingCount} ${loc.offlinePendingChanges} — ${loc.syncNow}';
             } else {
-              toneColor = p.success;
+              bgColor = const Color(0xFF15803D);
               icon = Icons.cloud_done_rounded;
               text = '${loc.allChangesSynced} ✓';
+            }
+
+            final rowContent = Row(
+              children: [
+                if (showSpinner)
+                  const SizedBox(
+                    width: 15,
+                    height: 15,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white,
+                    ),
+                  )
+                else
+                  Icon(icon, size: 17, color: Colors.white),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                      height: 1.25,
+                    ),
+                  ),
+                ),
+                if (status.totalActionableCount > 0 || !isOnline) ...[
+                  const SizedBox(width: 6),
+                  Icon(
+                    Directionality.of(context) == TextDirection.rtl
+                        ? Icons.chevron_left_rounded
+                        : Icons.chevron_right_rounded,
+                    size: 18,
+                    color: Colors.white.withValues(alpha: 0.92),
+                  ),
+                ],
+              ],
+            );
+
+            if (fullWidthBar) {
+              return AnimatedSize(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                child: Material(
+                  color: bgColor,
+                  elevation: 2,
+                  child: SafeArea(
+                    top: includeSafeAreaTop,
+                    bottom: false,
+                    child: InkWell(
+                      onTap: () => OfflineSyncQueueSheet.show(context),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 9,
+                        ),
+                        child: rowContent,
+                      ),
+                    ),
+                  ),
+                ),
+              );
             }
 
             return AnimatedSize(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,
               child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 16, 6),
+                padding: const EdgeInsetsDirectional.fromSTEB(14, 6, 14, 6),
                 child: Material(
-                  color: toneColor.withOpacity(p.isDark ? 0.18 : 0.11),
-                  borderRadius: BorderRadius.circular(14),
+                  color: bgColor,
+                  elevation: 1,
+                  borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     onTap: () => OfflineSyncQueueSheet.show(context),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
                       width: double.infinity,
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 8,
+                        vertical: 9,
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: toneColor.withOpacity(0.38),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          if (showSpinner)
-                            SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: toneColor,
-                              ),
-                            )
-                          else
-                            Icon(icon, size: 16, color: toneColor),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Text(
-                              text,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: p.ink,
-                              ),
-                            ),
-                          ),
-                          if (status.totalActionableCount > 0 || !isOnline) ...[
-                            const SizedBox(width: 6),
-                            Icon(
-                              Directionality.of(context) == TextDirection.rtl
-                                  ? Icons.chevron_left_rounded
-                                  : Icons.chevron_right_rounded,
-                              size: 16,
-                              color: p.inkSecondary,
-                            ),
-                          ],
-                        ],
-                      ),
+                      child: rowContent,
                     ),
                   ),
                 ),

@@ -98,6 +98,10 @@ class _ChatScreenState extends State<ChatScreen>
   void initState() {
     super.initState();
     _msgCtrl.addListener(_onMsgTextChanged);
+    MessagingService.instance.setActiveConversation(widget.conversationId);
+    unawaited(
+      MessagingService.instance.markConversationRead(widget.conversationId),
+    );
     _messagesStream =
         MessagingService.instance.streamMessages(widget.conversationId);
     _audioRecorder = AudioRecorder();
@@ -158,6 +162,7 @@ class _ChatScreenState extends State<ChatScreen>
 
   @override
   void dispose() {
+    MessagingService.instance.clearActiveConversation(widget.conversationId);
     _recordingTimer?.cancel();
     _amplitudeSub?.cancel();
     _playerStateSub?.cancel();

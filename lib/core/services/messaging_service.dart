@@ -21,7 +21,48 @@ class MessagingService {
   final List<Conversation> _conversations = [];
   final Map<String, List<ChatMessage>> _messagesMap = {};
   final Map<String, String> _profileNamesById = {};
+  String? _activeConversationId;
+  final Map<String, DateTime> _lastReadAtByConvo = {};
+  bool _readTimestampsLoaded = false;
   bool _cacheLoaded = false;
+
+  void setActiveConversation(String conversationId) {
+    _activeConversationId = conversationId;
+  }
+
+  void clearActiveConversation(String conversationId) {
+    if (_activeConversationId == conversationId) {
+      _activeConversationId = null;
+    }
+  }
+
+  Future<void> _loadReadTimestamps() async {
+    if (_readTimestampsLoaded) return;
+    final uid = _uid;
+    if (uid.isEmpty) return;
+    _readTimestampsLoaded = true;
+    final map = await LocalStorageService.instance
+        .getUserJsonMap(uid, 'chat_read_timestamps');
+    if (map != null) {
+      map.forEach((convoId, rawTs) {
+        final parsed = DateTime.tryParse(rawTs?.toString() ?? '');
+        if (parsed != null) {
+          _lastReadAtByConvo[convoId] = parsed.toUtc();
+        }
+      });
+    }
+  }
+
+  Future<void> _saveReadTimestamps() async {
+    final uid = _uid;
+    if (uid.isEmpty) return;
+    final encoded = <String, dynamic>{
+      for (final e in _lastReadAtByConvo.entries)
+        e.key: e.value.toUtc().toIso8601String(),
+    };
+    await LocalStorageService.instance
+        .saveUserJsonMap(uid, 'chat_read_timestamps', encoded);
+  }
 
   final StreamController<List<Conversation>> _conversationsController =
       StreamController<List<Conversation>>.broadcast();
@@ -87,6 +128,9 @@ class MessagingService {
     _conversations.clear();
     _messagesMap.clear();
     _profileNamesById.clear();
+    _activeConversationId = null;
+    _lastReadAtByConvo.clear();
+    _readTimestampsLoaded = false;
     _cacheLoaded = false;
     isLoadingNotifier.value = false;
     errorNotifier.value = null;
@@ -96,6 +140,8 @@ class MessagingService {
     }
     if (uid.isNotEmpty) {
       await LocalStorageService.instance.removeUserCache(uid, 'conversations');
+      await LocalStorageService.instance
+          .removeUserCache(uid, 'chat_read_timestamps');
     }
     await LocalStorageService.instance.remove('cached_conversations');
     await LocalStorageService.instance.removeByPrefix('cache_msgs_');
@@ -170,6 +216,7 @@ class MessagingService {
   }
 
   Future<void> _loadFromCache() async {
+    await _loadReadTimestamps();
     if (_cacheLoaded) return;
     final uid = _uid;
     if (uid.isEmpty) return;
@@ -288,6 +335,10 @@ class MessagingService {
     isLoadingNotifier.value = true;
     errorNotifier.value = null;
     try {
+      await _loadReadTimestamps();
+      final prevUnreadByConvo = <String, int>{
+        for (final c in _conversations) c.id: c.unreadCount,
+      };
       final res = await client
           .from('conversations')
           .select()
@@ -309,6 +360,49 @@ class MessagingService {
             }
           }
         }
+
+        final Map<String, int> cloudUnreadByConvo = {};
+        bool fetchedUnreadCounts = false;
+        final currentUid = _uid;
+        if (currentUid.isNotEmpty) {
+          try {
+            final unreadRes = await client
+                .from('messages')
+                .select('conversation_id, created_at')
+                .neq('sender_id', currentUid)
+                .eq('is_read', false)
+                .order('created_at', ascending: false)
+                .limit(250);
+            if (unreadRes is List) {
+              fetchedUnreadCounts = true;
+              for (final row in unreadRes) {
+                if (row is! Map) continue;
+                final cid = row['conversation_id']?.toString() ?? '';
+                if (cid.isEmpty) continue;
+                final msgTime =
+                    JsonParsers.asDateTime(row['created_at']).toUtc();
+                final lastRead = _lastReadAtByConvo[cid];
+                if (lastRead == null || msgTime.isAfter(lastRead)) {
+                  cloudUnreadByConvo[cid] =
+                      (cloudUnreadByConvo[cid] ?? 0) + 1;
+                }
+              }
+            }
+          } catch (e) {
+            debugPrint('[MessagingService] Unread count fetch note: $e');
+          }
+        }
+
+        for (final c in parsed) {
+          if (c.id == _activeConversationId) {
+            c.unreadCount = 0;
+          } else if (fetchedUnreadCounts) {
+            c.unreadCount = cloudUnreadByConvo[c.id] ?? 0;
+          } else {
+            c.unreadCount = prevUnreadByConvo[c.id] ?? c.unreadCount;
+          }
+        }
+
         _conversations
           ..clear()
           ..addAll(parsed);
@@ -366,6 +460,7 @@ class MessagingService {
         await _saveMessagesToCache(msg.conversationId);
       }
 
+      final isCurrentlyOpen = _activeConversationId == msg.conversationId;
       _conversations[idx] = Conversation(
         id: convo.id,
         title: convo.title,
@@ -377,7 +472,7 @@ class MessagingService {
         lastMessageTime: msg.timestamp,
         halaqahId: convo.halaqahId,
         groupType: convo.groupType,
-        unreadCount: convo.unreadCount + 1,
+        unreadCount: isCurrentlyOpen ? 0 : convo.unreadCount + 1,
         isPinned: convo.isPinned,
       );
       if (!_conversationsController.isClosed) {
@@ -385,21 +480,45 @@ class MessagingService {
       }
       await _saveConversationsCache();
 
-      String notifBody = msg.content;
-      if (msg.messageType == 'voice') {
-        notifBody = '🎤 Voice message (${msg.audioDurationSeconds ?? 5}s)';
-      } else if (msg.messageType == 'image') {
-        notifBody = '📷 Photo attachment';
-      } else if (msg.messageType == 'document') {
-        notifBody = '📎 Document: ${msg.attachmentName ?? "File"}';
-      }
+      if (isCurrentlyOpen) {
+        _lastReadAtByConvo[msg.conversationId] = msg.timestamp.toUtc();
+        unawaited(_saveReadTimestamps());
+        final client = SupabaseService.instance.client;
+        if (client != null &&
+            SupabaseService.instance.currentUser != null &&
+            ConnectivityService.instance.isOnline &&
+            _isValidUuid(msg.id)) {
+          unawaited(() async {
+            try {
+              await client
+                  .from('messages')
+                  .update({'is_read': true})
+                  .eq('id', msg.id);
+            } catch (e) {
+              debugPrint('[MessagingService] Mark live message read note: $e');
+            }
+          }());
+        }
+      } else {
+        String notifBody = msg.content;
+        if (msg.messageType == 'voice') {
+          notifBody = '🎤 Voice message (${msg.audioDurationSeconds ?? 5}s)';
+        } else if (msg.messageType == 'image') {
+          notifBody = '📷 Photo attachment';
+        } else if (msg.messageType == 'document') {
+          notifBody = '📎 Document: ${msg.attachmentName ?? "File"}';
+        }
 
-      PushNotificationService.instance.showNotification(
-        title: msg.senderName,
-        body: notifBody,
-        payload: msg.conversationId,
-        type: 'message',
-      );
+        PushNotificationService.instance.showNotification(
+          title: msg.senderName,
+          body: notifBody,
+          type: 'message',
+          data: {
+            'type': 'message',
+            'conversation_id': msg.conversationId,
+          },
+        );
+      }
     } catch (e) {
       debugPrint('[MessagingService] Error handling incoming message: $e');
     }
@@ -700,17 +819,59 @@ class MessagingService {
     }
   }
 
-  /// Mark a conversation read cleanly via service + emit updated list.
+  /// Mark a conversation read cleanly via service, persist cutoff, and sync best-effort to Supabase.
   Future<void> markConversationRead(String conversationId) async {
+    await _loadReadTimestamps();
     final idx = _conversations.indexWhere((c) => c.id == conversationId);
-    if (idx == -1) return;
-    if (_conversations[idx].unreadCount == 0) return;
 
-    _conversations[idx].unreadCount = 0;
-    if (!_conversationsController.isClosed) {
-      _conversationsController.add(List.from(_conversations));
+    DateTime readCutoff = DateTime.now().toUtc();
+    if (idx != -1) {
+      final lastMsgTime = _conversations[idx].lastMessageTime.toUtc();
+      if (lastMsgTime.isAfter(readCutoff)) {
+        readCutoff = lastMsgTime;
+      }
     }
-    await _saveConversationsCache();
+    final cachedMsgs = _messagesMap[conversationId];
+    if (cachedMsgs != null) {
+      for (final m in cachedMsgs) {
+        final ts = m.timestamp.toUtc();
+        if (ts.isAfter(readCutoff)) {
+          readCutoff = ts;
+        }
+      }
+    }
+
+    _lastReadAtByConvo[conversationId] = readCutoff;
+    await _saveReadTimestamps();
+
+    if (idx != -1 && _conversations[idx].unreadCount != 0) {
+      _conversations[idx].unreadCount = 0;
+      if (!_conversationsController.isClosed) {
+        _conversationsController.add(List.from(_conversations));
+      }
+      await _saveConversationsCache();
+    }
+
+    final client = SupabaseService.instance.client;
+    final currentUid = _uid;
+    if (client != null &&
+        SupabaseService.instance.currentUser != null &&
+        currentUid.isNotEmpty &&
+        ConnectivityService.instance.isOnline &&
+        _isValidUuid(conversationId)) {
+      unawaited(() async {
+        try {
+          await client
+              .from('messages')
+              .update({'is_read': true})
+              .eq('conversation_id', conversationId)
+              .neq('sender_id', currentUid)
+              .eq('is_read', false);
+        } catch (e) {
+          debugPrint('[MessagingService] Cloud markConversationRead note: $e');
+        }
+      }());
+    }
   }
 
   /// Get conversations filtered for current user role and ID.

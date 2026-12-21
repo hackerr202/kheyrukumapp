@@ -30,6 +30,7 @@ import '../../widgets/offline_status_banner.dart';
 import '../announcements/announcements_sheet.dart';
 import '../attendance/admin_teacher_attendance_screen.dart';
 import '../attendance/teacher_attendance_tab.dart';
+import '../messages/chat_screen.dart';
 import '../payments/payments_screen.dart';
 import '../settings/settings_sheet.dart';
 import 'tabs/home_tab.dart';
@@ -268,22 +269,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _handleNotificationTap(Map<String, dynamic> data) {
     if (!mounted) return;
+    final nav = AppRoutes.navigatorKey.currentState;
+    nav?.popUntil((route) =>
+        route.settings.name == AppRoutes.dashboard || route.isFirst);
+
     final type = (data['type'] ?? '').toString().toLowerCase().trim();
-    final hasConversation =
-        data['conversation_id']?.toString().isNotEmpty == true;
-    int targetTab = _currentTabIndex;
+    final conversationId = (data['conversation_id'] ?? '').toString().trim();
     final isSuperAdmin = AuthSessionService.instance.isSuperAdmin;
     final isTeacher = AuthSessionService.instance.isTeacher;
     final isParent = AuthSessionService.instance.isParent;
-    if (type == 'message' || hasConversation) {
+
+    int targetTab = _currentTabIndex;
+    bool openAnnouncements = false;
+
+    if (type == 'message' || type == 'chat' || conversationId.isNotEmpty) {
       targetTab = 2;
-    } else if (type.startsWith('homework')) {
-      targetTab = isSuperAdmin ? 4 : 3;
+      if (targetTab != _currentTabIndex && mounted) {
+        setState(() => _currentTabIndex = targetTab);
+      }
+      if (conversationId.isNotEmpty) {
+        Conversation? match;
+        for (final c in MessagingService.instance.allConversations) {
+          if (c.id == conversationId) {
+            match = c;
+            break;
+          }
+        }
+        if (match != null) {
+          final targetConvo = match;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            AppRoutes.navigatorKey.currentState?.push(
+              MaterialPageRoute(
+                builder: (_) => ChatScreen(
+                  conversationId: targetConvo.id,
+                  conversationTitle: targetConvo.title,
+                ),
+              ),
+            );
+          });
+        }
+      }
+      return;
+    } else if (type.startsWith('payment') ||
+        type.contains('tuition') ||
+        type.contains('fee')) {
+      if (isSuperAdmin) {
+        targetTab = 3;
+      } else if (isParent) {
+        targetTab = 4;
+      } else if (AuthSessionService.instance.canAccessPayments) {
+        nav?.push(
+          MaterialPageRoute(
+            builder: (_) => const PaymentsScreen(),
+          ),
+        );
+        return;
+      } else {
+        targetTab = 0;
+      }
     } else if (type.startsWith('teacher_attendance')) {
       if (isTeacher) {
         targetTab = 4;
       } else if (AuthSessionService.instance.isAdmin) {
-        final nav = AppRoutes.navigatorKey.currentState;
         nav?.push(
           MaterialPageRoute(
             builder: (_) => const AdminTeacherAttendanceScreen(),
@@ -291,20 +339,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
         );
         return;
       }
-    } else if (type == 'attendance' || type.startsWith('absence')) {
+    } else if (type == 'attendance' ||
+        type.startsWith('absence') ||
+        type == 'excuse' ||
+        type == 'hifz' ||
+        type == 'weekly_report') {
       targetTab = 1;
-    } else if (type.startsWith('payment')) {
-      targetTab = isSuperAdmin ? 3 : (isParent ? 4 : 0);
+    } else if (type.startsWith('homework') || type == 'assignment') {
+      if (isSuperAdmin) {
+        nav?.push(
+          MaterialPageRoute(
+            builder: (_) => const Scaffold(
+              body: HomeworkTab(showBackButton: true),
+            ),
+          ),
+        );
+        return;
+      }
+      targetTab = 3;
     } else if (type == 'announcement' || type == 'broadcast') {
+      targetTab = 0;
+      openAnnouncements = true;
+    } else if (type == 'prayer') {
       targetTab = 0;
     }
 
-    final nav = AppRoutes.navigatorKey.currentState;
-    nav?.popUntil((route) =>
-        route.settings.name == AppRoutes.dashboard || route.isFirst);
-
     if (targetTab != _currentTabIndex && mounted) {
       setState(() => _currentTabIndex = targetTab);
+    }
+
+    if (openAnnouncements) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          AnnouncementsSheet.show(context, initialTab: 1);
+        }
+      });
     }
   }
 
@@ -390,32 +459,54 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 backgroundColor: p.canvas,
                 body: Stack(
                   children: [
-                    // Edge-to-edge tabs: each screen owns its full-bleed curved emerald header
+                    // Edge-to-edge tabs with non-overlapping high-contrast offline banner above header
                     Positioned.fill(
-                      child: IndexedStack(
-                        index: _currentTabIndex,
+                      child: Column(
                         children: [
-                          _homeTab,
-                          _studentsTab,
-                          _messagesTab,
-                          isSuperAdmin ? _paymentsTab : _homeworkTab,
-                          isParent
-                              ? _paymentsTab
-                              : (isTeacher
-                                  ? _teacherAttendanceTab
-                                  : _moreTab),
+                          const OfflineStatusBanner(
+                            fullWidthBar: true,
+                            includeSafeAreaTop: true,
+                          ),
+                          Expanded(
+                            child: ValueListenableBuilder<bool>(
+                              valueListenable:
+                                  ConnectivityService.instance.isOnlineNotifier,
+                              builder: (context, isOnline, _) {
+                                return ValueListenableBuilder<OfflineSyncStatus>(
+                                  valueListenable: OfflineSyncService
+                                      .instance.statusNotifier,
+                                  builder: (context, syncStatus, _) {
+                                    final bannerVisible =
+                                        OfflineStatusBanner.shouldShow(
+                                      isOnline,
+                                      syncStatus,
+                                    );
+                                    return MediaQuery.removePadding(
+                                      context: context,
+                                      removeTop: bannerVisible,
+                                      child: IndexedStack(
+                                        index: _currentTabIndex,
+                                        children: [
+                                          _homeTab,
+                                          _studentsTab,
+                                          _messagesTab,
+                                          isSuperAdmin
+                                              ? _paymentsTab
+                                              : _homeworkTab,
+                                          isParent
+                                              ? _paymentsTab
+                                              : (isTeacher
+                                                  ? _teacherAttendanceTab
+                                                  : _moreTab),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                );
+                              },
+                            ),
+                          ),
                         ],
-                      ),
-                    ),
-
-                    // Non-blocking Offline/Sync Indicator Overlay (zero layout cost when synced)
-                    const Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: SafeArea(
-                        bottom: false,
-                        child: OfflineStatusBanner(),
                       ),
                     ),
 

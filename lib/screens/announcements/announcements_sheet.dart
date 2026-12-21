@@ -9,11 +9,11 @@ import '../../core/services/announcement_service.dart';
 import '../../core/services/auth_session_service.dart';
 import '../../core/services/connectivity_service.dart';
 import '../../core/services/notification_center_service.dart';
+import '../../core/services/push_notification_service.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/json_parsers.dart';
 import '../../widgets/pro_ui_kit.dart';
-import '../payments/payments_screen.dart';
 import 'post_announcement_dialog.dart';
 
 /// Modal bottom sheet showing:
@@ -482,6 +482,21 @@ class _AnnouncementsSheetState extends State<AnnouncementsSheet> {
     if (item.type == 'attendance') {
       iconColor = p.success;
       iconData = Icons.fact_check_rounded;
+    } else if (item.type == 'message' || item.type == 'chat') {
+      iconColor = p.primary;
+      iconData = Icons.chat_bubble_rounded;
+    } else if (item.type.startsWith('homework')) {
+      iconColor = p.primary;
+      iconData = Icons.assignment_rounded;
+    } else if (item.type.startsWith('teacher_attendance')) {
+      iconColor = p.success;
+      iconData = Icons.how_to_reg_rounded;
+    } else if (item.type.startsWith('absence')) {
+      iconColor = p.warning;
+      iconData = Icons.event_busy_rounded;
+    } else if (item.type == 'hifz') {
+      iconColor = p.primary;
+      iconData = Icons.auto_stories_rounded;
     } else if (item.type == 'weekly_report') {
       iconColor = p.excused;
       iconData = Icons.menu_book_rounded;
@@ -489,6 +504,9 @@ class _AnnouncementsSheetState extends State<AnnouncementsSheet> {
         item.type == 'payment_overdue') {
       iconColor = p.gold;
       iconData = Icons.payment_rounded;
+    } else if (item.type == 'payment_approval') {
+      iconColor = p.success;
+      iconData = Icons.check_circle_rounded;
     } else if (item.type == 'payment_rejection') {
       iconColor = p.danger;
       iconData = Icons.error_rounded;
@@ -500,7 +518,14 @@ class _AnnouncementsSheetState extends State<AnnouncementsSheet> {
     final isPaymentType = item.type.startsWith('payment');
 
     return ProCard(
-      onTap: () => NotificationCenterService.instance.markAsRead(item.id),
+      onTap: () {
+        NotificationCenterService.instance.markAsRead(item.id);
+        Navigator.of(context).pop();
+        PushNotificationService.instance.triggerNotificationNavigation({
+          ...item.data,
+          'type': item.type,
+        });
+      },
       borderColor: item.isRead ? p.border : iconColor.withOpacity(0.45),
       padding: const EdgeInsets.all(14),
       child: Row(
@@ -568,13 +593,13 @@ class _AnnouncementsSheetState extends State<AnnouncementsSheet> {
                   const SizedBox(height: 8),
                   InkWell(
                     onTap: () {
-                      final navigator = Navigator.of(context);
-                      Navigator.pop(context);
-                      navigator.push(
-                        MaterialPageRoute(
-                          builder: (_) => const PaymentsScreen(),
-                        ),
-                      );
+                      NotificationCenterService.instance.markAsRead(item.id);
+                      Navigator.of(context).pop();
+                      PushNotificationService.instance
+                          .triggerNotificationNavigation({
+                        ...item.data,
+                        'type': item.type,
+                      });
                     },
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
