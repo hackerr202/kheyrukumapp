@@ -163,11 +163,14 @@ class _AuthScreenState extends State<AuthScreen> {
       }
       Navigator.of(context).pushReplacementNamed(AppRoutes.dashboard);
     } else if (res['requiresEmailVerification'] == true) {
+      final targetEmail =
+          (res['email']?.toString() ?? email).trim().toLowerCase();
       _enterEmailOtpStep(
-        email: (res['email']?.toString() ?? email),
+        email: targetEmail,
         initialResendCooldown: 0,
         infoMessage: loc.translate('emailNotVerifiedOtpMsg'),
       );
+      unawaited(_handleResendEmailOtp(autoTriggered: true));
     } else if (res['isRateLimited'] == true) {
       final isEmailLimit = res['rateLimitType'] == 'email';
       final waitSeconds = (res['retryAfterSeconds'] as int?) ?? 30;
@@ -229,6 +232,11 @@ class _AuthScreenState extends State<AuthScreen> {
       return;
     }
 
+    if (!SupabaseService.isValidEmail(email)) {
+      _showToast(loc.translate('invalidEmailFormatMsg'));
+      return;
+    }
+
     if (password.length < 6) {
       _showToast(loc.translate('passwordMin6Msg'));
       return;
@@ -278,9 +286,20 @@ class _AuthScreenState extends State<AuthScreen> {
           isEmailLimit ? 'tooManyEmailRequestsMsg' : 'tooManyLoginAttemptsMsg',
         ),
       );
-    } else {
+    } else if (res['alreadyRegistered'] == true) {
+      setState(() {
+        _isSignUpMode = false;
+        _isInviteVerified = false;
+      });
       _showToast(
         res['message']?.toString() ?? loc.translate('registrationFailedMsg'),
+      );
+    } else {
+      _showToast(
+        res['isEmailDeliveryError'] == true
+            ? loc.translate('emailDeliveryFailedMsg')
+            : (res['message']?.toString() ??
+                loc.translate('registrationFailedMsg')),
       );
     }
   }
@@ -329,13 +348,15 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _handleResendEmailOtp() async {
+  Future<void> _handleResendEmailOtp({bool autoTriggered = false}) async {
     if (_isResendingCode || _resendCooldownSeconds > 0) return;
     final loc = AppLocalizations.of(context);
 
     setState(() {
       _isResendingCode = true;
-      _errorMessage = null;
+      if (!autoTriggered) {
+        _errorMessage = null;
+      }
     });
 
     final res = await SupabaseService.instance.resendVerificationEmail(
@@ -356,13 +377,18 @@ class _AuthScreenState extends State<AuthScreen> {
       if (waitSeconds != null && waitSeconds > 0) {
         setState(() => _resendCooldownSeconds = waitSeconds);
         _startCooldownTicker();
+        if (autoTriggered) return;
       }
-      _showToast(
-        res['isRateLimited'] == true
-            ? loc.translate('tooManyEmailRequestsMsg')
-            : (res['message']?.toString() ??
-                loc.translate('registrationFailedMsg')),
-      );
+      if (res['isEmailDeliveryError'] == true) {
+        _showToast(loc.translate('emailDeliveryFailedMsg'));
+      } else {
+        _showToast(
+          res['isRateLimited'] == true
+              ? loc.translate('tooManyEmailRequestsMsg')
+              : (res['message']?.toString() ??
+                  loc.translate('registrationFailedMsg')),
+        );
+      }
     }
   }
 
@@ -991,7 +1017,7 @@ class _AuthScreenState extends State<AuthScreen> {
             TextButton(
               onPressed: (_isResendingCode || _resendCooldownSeconds > 0)
                   ? null
-                  : _handleResendEmailOtp,
+                  : () => _handleResendEmailOtp(),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1040,6 +1066,28 @@ class _AuthScreenState extends State<AuthScreen> {
                   color: p.inkSecondary,
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.info_outline_rounded,
+              size: 15,
+              color: p.inkMuted,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                loc.translate('checkSpamFolderTip'),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: p.inkMuted,
+                  height: 1.35,
                 ),
               ),
             ),

@@ -23,8 +23,13 @@ class SupabaseService {
   static String? _initializationError;
   static Future<void>? _initFuture;
   static const int _otpResendCooldownSeconds = 60;
+  static final RegExp _emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$');
+
+  /// Validates basic email format before sending auth/OTP requests.
+  static bool isValidEmail(String raw) => _emailRegex.hasMatch(raw.trim());
 
   bool _authRequestInFlight = false;
+  bool _resendInFlight = false;
   final Map<String, DateTime> _lastOtpSentByEmail = {};
 
   /// Check if Supabase is initialized, and attempt on-demand retry if needed
@@ -245,6 +250,12 @@ class SupabaseService {
               (lowerMsg.contains('invalid') || lowerMsg.contains('expired')))) {
         return 'This verification code is invalid or has expired. Tap Resend Code to get a new one.';
       }
+      if (lowerMsg.contains('error sending confirmation') ||
+          lowerMsg.contains('error sending email') ||
+          lowerMsg.contains('smtp') ||
+          (status == '500' && lowerMsg.contains('mail'))) {
+        return 'Could not deliver the verification email right now. Please tap Resend Code in a moment.';
+      }
       if (code == 'user_already_exists' ||
           code == 'email_exists' ||
           lowerMsg.contains('user already registered') ||
@@ -346,6 +357,46 @@ class SupabaseService {
     return null;
   }
 
+  /// Returns true for transient SMTP/gateway/network failures where a single retry may succeed.
+  static bool _isTransientEmailError(dynamic e) {
+    final code = e is AuthApiException ? (e.code ?? '').trim().toLowerCase() : '';
+    final statusCode =
+        e is AuthApiException ? (e.statusCode ?? '').trim() : '';
+    final lowerMsg =
+        (e is AuthException ? e.message : e.toString()).trim().toLowerCase();
+
+    if (statusCode == '429' ||
+        code == 'over_email_send_rate_limit' ||
+        code == 'over_request_rate_limit' ||
+        code == 'invalid_credentials' ||
+        code == 'user_already_exists' ||
+        code == 'email_exists' ||
+        lowerMsg.contains('rate limit') ||
+        lowerMsg.contains('only request this after') ||
+        lowerMsg.contains('user already registered')) {
+      return false;
+    }
+
+    if (statusCode == '500' ||
+        statusCode == '502' ||
+        statusCode == '503' ||
+        statusCode == '504' ||
+        code == 'unexpected_failure') {
+      return true;
+    }
+
+    return lowerMsg.contains('error sending confirmation') ||
+        lowerMsg.contains('error sending') ||
+        lowerMsg.contains('smtp') ||
+        lowerMsg.contains('timeout') ||
+        lowerMsg.contains('timed out') ||
+        lowerMsg.contains('socketexception') ||
+        lowerMsg.contains('connection reset') ||
+        lowerMsg.contains('connection closed') ||
+        lowerMsg.contains('eof') ||
+        lowerMsg.contains('temporarily unavailable');
+  }
+
   /// Parses typed auth exceptions into structured UI flags + clean user messages.
   static Map<String, dynamic> describeAuthError(dynamic e) {
     final code = e is AuthApiException ? (e.code ?? '').trim().toLowerCase() : '';
@@ -400,6 +451,17 @@ class SupabaseService {
         'isInvalidOtp': true,
         'message':
             'This verification code is invalid or has expired. Tap Resend Code to get a new one.',
+      };
+    }
+
+    if (lowerMsg.contains('error sending confirmation') ||
+        lowerMsg.contains('error sending email') ||
+        lowerMsg.contains('smtp') ||
+        (statusCode == '500' && lowerMsg.contains('mail'))) {
+      return {
+        'isEmailDeliveryError': true,
+        'message':
+            'Could not deliver the verification email right now. Please tap Resend Code in a moment.',
       };
     }
 
@@ -510,8 +572,15 @@ class SupabaseService {
     _authRequestInFlight = true;
     try {
       final cleanCode = code.trim().toUpperCase();
-      final cleanEmail = email.trim();
+      final cleanEmail = email.trim().toLowerCase();
       final cleanName = fullName.trim();
+      if (!isValidEmail(cleanEmail)) {
+        return {
+          'success': false,
+          'isInvalidEmail': true,
+          'message': 'Please enter a valid email address.',
+        };
+      }
       final check = await checkInviteCode(cleanCode);
       if (check['valid'] != true) {
         return {
@@ -522,26 +591,91 @@ class SupabaseService {
 
       await prepareForFreshAuth();
 
-      // Step A: Create user in Supabase Auth (save pending invite metadata for confirmed-email flow)
-      final authResponse = await client!.auth.signUp(
-        email: cleanEmail,
-        password: password,
-        data: {
-          'full_name': cleanName,
-          'invite_code': cleanCode,
-          if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
-        },
-      );
+      // Step A: Create user in Supabase Auth (with 1-time retry on transient SMTP/network failure)
+      final signUpData = <String, dynamic>{
+        'full_name': cleanName,
+        'invite_code': cleanCode,
+        if (phone != null && phone.trim().isNotEmpty) 'phone': phone.trim(),
+      };
+      AuthResponse authResponse;
+      try {
+        authResponse = await client!.auth
+            .signUp(
+              email: cleanEmail,
+              password: password,
+              data: signUpData,
+            )
+            .timeout(const Duration(seconds: 20));
+      } catch (firstErr) {
+        if (!_isTransientEmailError(firstErr)) rethrow;
+        debugPrint(
+          '[SupabaseService] Transient signUp/email error, retrying once: $firstErr',
+        );
+        await Future.delayed(const Duration(milliseconds: 1500));
+        try {
+          authResponse = await client!.auth
+              .signUp(
+                email: cleanEmail,
+                password: password,
+                data: signUpData,
+              )
+              .timeout(const Duration(seconds: 20));
+        } catch (retryErr) {
+          final retryCode = retryErr is AuthApiException
+              ? (retryErr.code ?? '').trim().toLowerCase()
+              : '';
+          final retryMsg = retryErr is AuthException
+              ? retryErr.message.toLowerCase()
+              : retryErr.toString().toLowerCase();
+          final alreadyCreated = retryCode == 'user_already_exists' ||
+              retryCode == 'email_exists' ||
+              retryMsg.contains('user already registered');
+          if (alreadyCreated) {
+            // First attempt created the unconfirmed user before SMTP timed out; send OTP now.
+            await client!.auth
+                .resend(
+                  type: OtpType.signup,
+                  email: cleanEmail,
+                )
+                .timeout(const Duration(seconds: 20));
+            _lastOtpSentByEmail[cleanEmail] = DateTime.now();
+            return {
+              'success': true,
+              'requiresEmailVerification': true,
+              'role': check['role'],
+              'email': cleanEmail,
+              'inviteCode': cleanCode,
+              'fullName': cleanName,
+              'cooldownSeconds': _otpResendCooldownSeconds,
+              'message':
+                  'Account created! Enter the verification code sent to your email.',
+            };
+          }
+          rethrow;
+        }
+      }
 
       final user = authResponse.user;
       if (user == null) {
         return {'success': false, 'message': 'Failed to create auth account.'};
       }
 
+      // Supabase anti-enumeration returns a synthetic user with empty identities
+      // and sends NO email when the email is already registered & confirmed.
+      final identities = user.identities;
+      if (identities != null && identities.isEmpty) {
+        return {
+          'success': false,
+          'alreadyRegistered': true,
+          'message':
+              'An account with this email already exists. Please sign in instead.',
+        };
+      }
+
       // If Supabase requires email OTP confirmation before issuing a JWT session,
       // stay on AuthScreen for in-app code verification and consume invite right after.
       if (authResponse.session == null || user.emailConfirmedAt == null) {
-        _lastOtpSentByEmail[cleanEmail.toLowerCase()] = DateTime.now();
+        _lastOtpSentByEmail[cleanEmail] = DateTime.now();
         return {
           'success': true,
           'requiresEmailVerification': true,
@@ -692,7 +826,7 @@ class SupabaseService {
       return {'success': false, 'message': 'Supabase service is offline: ${_initializationError ?? "Please check connection"}'};
     }
 
-    final cleanEmail = email.trim();
+    final cleanEmail = email.trim().toLowerCase();
     _authRequestInFlight = true;
     try {
       final existingSession = client!.auth.currentSession;
@@ -747,13 +881,37 @@ class SupabaseService {
     }
   }
 
-  /// Resend verification OTP code with client-side 60s cooldown guard.
+  /// Resend verification OTP code with validation, single transient retry, and 60s cooldown guard.
   Future<Map<String, dynamic>> resendVerificationEmail(String email) async {
+    if (_resendInFlight) {
+      return {
+        'success': false,
+        'message': 'Please wait for the current request to finish.',
+      };
+    }
+
+    final cleanEmail = email.trim().toLowerCase();
+    if (!isValidEmail(cleanEmail)) {
+      return {
+        'success': false,
+        'isInvalidEmail': true,
+        'message': 'Please enter a valid email address.',
+      };
+    }
+
+    if (!ConnectivityService.instance.isOnline &&
+        !await ConnectivityService.instance.checkNow()) {
+      return {
+        'success': false,
+        'message':
+            'Unable to reach the server. Please verify your internet connection.',
+      };
+    }
+
     if (!await ensureInitialized() || client == null) {
       return {'success': false, 'message': 'Service unavailable.'};
     }
 
-    final cleanEmail = email.trim().toLowerCase();
     final lastSent = _lastOtpSentByEmail[cleanEmail];
     if (lastSent != null) {
       final elapsed = DateTime.now().difference(lastSent).inSeconds;
@@ -769,11 +927,28 @@ class SupabaseService {
       }
     }
 
+    _resendInFlight = true;
     try {
-      await client!.auth.resend(
-        type: OtpType.signup,
-        email: cleanEmail,
-      );
+      try {
+        await client!.auth
+            .resend(
+              type: OtpType.signup,
+              email: cleanEmail,
+            )
+            .timeout(const Duration(seconds: 20));
+      } catch (firstErr) {
+        if (!_isTransientEmailError(firstErr)) rethrow;
+        debugPrint(
+          '[SupabaseService] Transient OTP resend error, retrying once: $firstErr',
+        );
+        await Future.delayed(const Duration(milliseconds: 1500));
+        await client!.auth
+            .resend(
+              type: OtpType.signup,
+              email: cleanEmail,
+            )
+            .timeout(const Duration(seconds: 20));
+      }
       _lastOtpSentByEmail[cleanEmail] = DateTime.now();
       return {
         'success': true,
@@ -782,6 +957,8 @@ class SupabaseService {
       };
     } catch (e) {
       return {'success': false, ...describeAuthError(e)};
+    } finally {
+      _resendInFlight = false;
     }
   }
 

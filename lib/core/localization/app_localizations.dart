@@ -850,6 +850,11 @@ class AppLocalizations {
           'Too many sign-in attempts from this network. Please wait a moment and try again.',
       'tooManyEmailRequestsMsg':
           'A verification code was recently sent. Please wait before requesting another code.',
+      'invalidEmailFormatMsg': 'Please enter a valid email address.',
+      'checkSpamFolderTip':
+          'Not in your inbox? Check Spam/Junk or tap Resend Code.',
+      'emailDeliveryFailedMsg':
+          'Could not deliver the verification email right now. Please tap Resend Code in a moment.',
       'invalidOrExpiredOtpMsg':
           'This verification code is invalid or has expired. Tap Resend Code to get a new one.',
       'resetPasswordAdminMsg':
@@ -1925,6 +1930,11 @@ class AppLocalizations {
           'تمت محاولات تسجيل دخول كثيرة من هذه الشبكة. يُرجى الانتظار قليلاً ثم المحاولة مجدداً.',
       'tooManyEmailRequestsMsg':
           'تم إرسال رمز تحقق مؤخراً. يُرجى الانتظار قبل طلب رمز جديد.',
+      'invalidEmailFormatMsg': 'يُرجى إدخال عنوان بريد إلكتروني صحيح.',
+      'checkSpamFolderTip':
+          'لم تصلك الرسالة؟ افحص مجلد الرسائل غير المرغوب فيها أو اضغط إعادة إرسال الرمز.',
+      'emailDeliveryFailedMsg':
+          'تعذّر إرسال بريد التحقق حالياً. يُرجى الضغط على إعادة إرسال الرمز بعد لحظة.',
       'invalidOrExpiredOtpMsg':
           'رمز التحقق غير صالح أو منتهي الصلاحية. اضغط على إعادة إرسال الرمز للحصول على رمز جديد.',
       'resetPasswordAdminMsg':
@@ -2995,6 +3005,11 @@ class AppLocalizations {
           'ከዚህ አውታረ መረብ በጣም ብዙ የመግባት ሙከራዎች ተደርገዋል። እባክዎ ትንሽ ቆይተው እንደገና ይሞክሩ።',
       'tooManyEmailRequestsMsg':
           'የማረጋገጫ ኮድ በቅርቡ ተልኳል። ሌላ ኮድ ከመጠየቅዎ በፊት እባክዎ ይጠብቁ።',
+      'invalidEmailFormatMsg': 'እባክዎ ትክክለኛ የኢሜይል አድራሻ ያስገቡ።',
+      'checkSpamFolderTip':
+          'በመልዕክት ሳጥንዎ ውስጥ አላገኙትም? Spam/Junk አቃፊን ይፈትሹ ወይም ኮድ እንደገና ላክን ይጫኑ።',
+      'emailDeliveryFailedMsg':
+          'የማረጋገጫ ኢሜይሉን አሁን መላክ አልተቻለም። እባክዎ ከትንሽ ቆይታ በኋላ ኮድ እንደገና ላክን ይጫኑ።',
       'invalidOrExpiredOtpMsg':
           'ይህ የማረጋገጫ ኮድ ልክ ያልሆነ ወይም ጊዜው ያለፈበት ነው። አዲስ ኮድ ለማግኘት እንደገና ላክን ይጫኑ።',
       'resetPasswordAdminMsg':
